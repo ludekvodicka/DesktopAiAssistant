@@ -6,7 +6,6 @@ application adds around it.
 
 import copy
 import json
-from pathlib import Path
 import re
 import subprocess
 import sys
@@ -14,10 +13,14 @@ import threading
 import time
 import uuid
 import winreg
+from pathlib import Path
+
 import pytest
 from PySide6.QtCore import QEventLoop, QTimer, QUrl
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtWidgets import QApplication
+from test_settings_layout import named_item
+
 import desktop_ai_assistant
 from desktop_ai_assistant import __version__
 from desktop_ai_assistant.config import DEFAULT
@@ -26,7 +29,10 @@ from desktop_ai_assistant.install_registration import InstallRegistration
 from desktop_ai_assistant.shared.desktop.autoupdate.feed import UpdateFeedGithub
 from desktop_ai_assistant.shared.desktop.autoupdate.installer import UpdateInstaller
 from desktop_ai_assistant.shared.desktop.autoupdate.manager import UpdateManager
-from desktop_ai_assistant.shared.desktop.autoupdate.runtime import UpdateResolution, UpdateTargetFolder
+from desktop_ai_assistant.shared.desktop.autoupdate.runtime import (
+    UpdateResolution,
+    UpdateTargetFolder,
+)
 from desktop_ai_assistant.shared.desktop.autoupdate.stager import UpdateStager
 from desktop_ai_assistant.shared.desktop.autoupdate.status import (
     UpdateAvailable,
@@ -57,7 +63,6 @@ from desktop_ai_assistant.shared.desktop.autoupdate.tests.support import (
 from desktop_ai_assistant.shared.desktop.autoupdate.transport import UpdateTransport
 from desktop_ai_assistant.update_stage import UpdateStage
 from desktop_ai_assistant.updates import QtUpdateHost, Updates
-from test_settings_layout import named_item
 
 ROOT = Path(__file__).resolve().parents[1]
 NEW = "9.9.0"
@@ -158,8 +163,8 @@ class TestTrayEntry:
 
 class TestSourceRun:
     def test_metadata_checksums_and_downloads_share_the_secure_transport(self, app, tmp_path, monkeypatch):
-        from desktop_ai_assistant.update_transport import create_update_transport
         import desktop_ai_assistant.updates as module
+        from desktop_ai_assistant.update_transport import create_update_transport
 
         transport = create_update_transport()
         monkeypatch.setenv("DESKTOP_AI_DATA", str(tmp_path))

@@ -3,7 +3,9 @@ import sqlite3
 import threading
 import time
 import uuid
+
 import win32crypt
+
 from .config import data_dir
 
 

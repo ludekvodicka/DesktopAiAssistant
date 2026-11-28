@@ -1,14 +1,25 @@
 import base64
 import copy
 import json
-from pathlib import Path
+import sys
 import threading
+from pathlib import Path
+
 import pytest
-from desktop_ai_assistant import providers
-from desktop_ai_assistant.config import DEFAULT, validate, Config
+
+from desktop_ai_assistant import account_broker, providers
+from desktop_ai_assistant.config import DEFAULT, Config, validate
 from desktop_ai_assistant.history import History
-from desktop_ai_assistant.text import SCHEMA, IMAGE_SCHEMA, prompt, validate_result, translation_prompt, validate_translation, clean_markdown
-from desktop_ai_assistant.providers import run_process, Cancelled, provider_env
+from desktop_ai_assistant.providers import Cancelled, provider_env, run_process
+from desktop_ai_assistant.text import (
+    IMAGE_SCHEMA,
+    SCHEMA,
+    clean_markdown,
+    prompt,
+    translation_prompt,
+    validate_result,
+    validate_translation,
+)
 from desktop_ai_assistant.winapi import parse_key
 
 
@@ -290,9 +301,12 @@ def fake_cli(monkeypatch, tmp_path, output, check=None):
     monkeypatch.setenv("DESKTOP_AI_DATA", str(tmp_path))
     monkeypatch.setattr(providers, "command", lambda name: ["cli"])
     calls = []
+    real = providers.run_process
 
-    def run(args, cancel, cwd, env, input_text, timeout):
-        calls.append({"args": args, "stdin": input_text, "timeout": timeout})
+    def run(args, cancel, cwd=None, env=None, input_text="", timeout=90, shell=False):
+        if shell:
+            return real(args, cancel, timeout=timeout, shell=True)
+        calls.append({"args": args, "stdin": input_text, "timeout": timeout, "env": env})
         if check:
             check(args)
         return output
@@ -430,3 +444,408 @@ def test_clean_jobs_removes_only_job_folders(tmp_path, monkeypatch):
 def test_schema4_drops_unknown_rule_keys_instead_of_failing():
     old = {"version": 4, "rules": {"english_formal": "", "english_social": "", "czech": "Tykej", "legacy": "x"}}
     assert validate(old)["rules"] == {"english_formal": "", "english_social": "", "native": "Tykej", "translate": "", "explain": ""}
+
+
+BROKER_SCRIPT = r"""import pathlib, sys, time
+here = pathlib.Path(__file__).parent
+with open(here / "calls.txt", "a", encoding="utf-8") as file:
+    file.write(" ".join(sys.argv[1:]) + "\n")
+(here / "stdin.txt").write_bytes(sys.stdin.buffer.read())
+time.sleep(float((here / "sleep.txt").read_text()))
+sys.stdout.buffer.write((here / "answer.txt").read_bytes())
+sys.exit(int((here / "exit.txt").read_text()))
+"""
+
+
+def broker_answer(label="Práce Účet", set_=None, unset=None, version=1, reuse=300, report=None):
+    return json.dumps({"ok": True, "value": {
+        "brokerVersion": version, "provider": "claude",
+        "account": {"id": "prace-1", "label": label, "identityKey": None, "tier": None},
+        "env": {"set": {"CLAUDE_CONFIG_DIR": "C:/profiles/prace-1"} if set_ is None else set_,
+                "unset": ["ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN"] if unset is None else unset},
+        "fallback": False, "reason": "chosen", "reuseSeconds": reuse, **({} if report is None else {"reportCommand": report})}},
+        ensure_ascii=False)
+
+
+class FakeBroker:
+    def __init__(self, folder):
+        self.folder = folder
+        folder.mkdir()
+        (folder / "broker.py").write_text(BROKER_SCRIPT, "utf-8")
+        self.command = f'"{sys.executable}" "{folder / "broker.py"}" {{caller}} {{purpose}}'
+        self.reply(broker_answer())
+
+    def reply(self, output, code=0, sleep=0):
+        (self.folder / "answer.txt").write_bytes(output.encode("utf-8"))
+        (self.folder / "exit.txt").write_text(str(code))
+        (self.folder / "sleep.txt").write_text(str(sleep))
+
+    def calls(self):
+        path = self.folder / "calls.txt"
+        return path.read_text("utf-8").splitlines() if path.exists() else []
+
+    def stdin(self):
+        return (self.folder / "stdin.txt").read_text("utf-8")
+
+
+@pytest.fixture
+def broker(tmp_path, monkeypatch):
+    monkeypatch.setattr(account_broker, "cache", {})
+    monkeypatch.setattr(account_broker, "last_line", None)
+    return FakeBroker(tmp_path / "broker")
+
+
+def claude_success():
+    return json.dumps({"subtype": "success", "structured_output": {"text": "Hello"}})
+
+
+def test_empty_broker_setting_passes_the_provider_env(monkeypatch, tmp_path, broker):
+    monkeypatch.setattr(account_broker, "ask", lambda *args: pytest.fail("The broker must not run"))
+    calls = fake_cli(monkeypatch, tmp_path, claude_success())
+    providers.transform(copy.deepcopy(DEFAULT), "english_formal", "Ahoj", threading.Event())
+    assert calls[0]["env"] == provider_env("claude")
+
+
+def test_broker_answer_sets_the_claude_child_env(monkeypatch, tmp_path, broker):
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", "C:/inherited")
+    config = copy.deepcopy(DEFAULT)
+    config["accountBroker"] = broker.command
+    calls = fake_cli(monkeypatch, tmp_path, claude_success())
+    providers.transform(config, "english_formal", "Ahoj", threading.Event())
+    assert calls[0]["env"]["CLAUDE_CONFIG_DIR"] == "C:/profiles/prace-1"
+    assert broker.calls() == ["AiAssistant interactive"]
+    account_broker.cache.clear()
+    broker.reply(broker_answer("Main", {}, ["CLAUDE_CONFIG_DIR", "ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN"]))
+    providers.transform(config, "english_formal", "Ahoj", threading.Event())
+    assert calls[1]["env"] == {k: v for k, v in provider_env("claude").items() if k != "CLAUDE_CONFIG_DIR"}
+
+
+def test_codex_never_calls_the_broker(monkeypatch, tmp_path, broker):
+    config = copy.deepcopy(DEFAULT)
+    config.update(provider="codex", accountBroker=broker.command)
+    calls = fake_cli(monkeypatch, tmp_path, codex_output({"text": "Hello"}))
+    providers.transform(config, "english_formal", "Ahoj", threading.Event())
+    assert broker.calls() == [] and calls[0]["env"] == provider_env("codex")
+
+
+@pytest.mark.parametrize("case,cause", [
+    ("placeholder", "unknown placeholder {model}"),
+    ("exit", "Process exited with code 2"),
+    ("text", "unreadable answer"),
+    ("version", "unreadable answer"),
+    ("timeout", "no reply within 1 s"),
+])
+def test_broker_without_answer_leaves_the_env_unchanged(monkeypatch, broker, caplog, case, cause):
+    command = broker.command
+    if case == "placeholder":
+        command += " {model}"
+    elif case == "exit":
+        broker.reply('{"ok":false}', code=2)
+    elif case == "text":
+        broker.reply("not json")
+    elif case == "version":
+        broker.reply(broker_answer(version=2))
+    elif case == "timeout":
+        monkeypatch.setattr(account_broker, "TIMEOUT", 1)
+        broker.reply(broker_answer(), sleep=5)
+    else:
+        raise ValueError(case)
+    env = {"PATH": "x", "CLAUDE_CONFIG_DIR": "C:/inherited"}
+    for _ in range(2):
+        assert account_broker.prepare(env, command, "AiAssistant", "interactive", threading.Event()) == (env, None)
+    assert [r.getMessage() for r in caplog.records] == [f"account broker: no answer ({cause})"]
+
+
+def test_broker_answer_is_reused_and_decoded_as_utf8(monkeypatch, broker, caplog):
+    env = {"PATH": "x", "ANTHROPIC_API_KEY": "key"}
+    for _ in range(2):
+        result = account_broker.prepare(env, broker.command, "AiAssistant", "interactive", threading.Event())
+        assert result == ({"PATH": "x", "CLAUDE_CONFIG_DIR": "C:/profiles/prace-1"}, None)
+    assert len(broker.calls()) == 1
+    assert [r.getMessage() for r in caplog.records] == ["account broker: Práce Účet"]
+    broker.reply(broker_answer(reuse=0))
+    assert account_broker.ask(broker.command, "AiAssistant", "interactive", threading.Event())[0]["account"]["label"] == "Práce Účet"
+
+
+USAGE = {"claude-sonnet-5-5": {"inputTokens": 1, "outputTokens": 2, "cacheReadInputTokens": 3, "cacheCreationInputTokens": 4}}
+
+
+def test_a_claude_run_hands_its_result_to_the_report_command_of_the_answer(monkeypatch, tmp_path, broker):
+    config = copy.deepcopy(DEFAULT)
+    config["accountBroker"] = broker.command
+    broker.reply(broker_answer(report="report-line"))
+    reports = []
+    monkeypatch.setattr(account_broker, "report_later", lambda command, result: reports.append((command, json.loads(result))))
+    envelope = {"subtype": "success", "structured_output": {"text": "Hello"}, "modelUsage": USAGE}
+    fake_cli(monkeypatch, tmp_path, json.dumps(envelope))
+    providers.transform(config, "english_formal", "Ahoj", threading.Event())
+    assert reports == [("report-line", envelope)]
+    failed = {"subtype": "error_during_execution", "is_error": True, "result": "API Error", "modelUsage": USAGE}
+    fake_cli(monkeypatch, tmp_path, json.dumps(failed))
+    with pytest.raises(RuntimeError, match="API Error"):
+        providers.transform(config, "english_formal", "Ahoj", threading.Event())
+    assert reports[1] == ("report-line", failed)
+
+
+def test_no_report_without_usage_or_without_a_report_command(monkeypatch, tmp_path, broker):
+    config = copy.deepcopy(DEFAULT)
+    config["accountBroker"] = broker.command
+    monkeypatch.setattr(account_broker, "report_later", lambda *args: pytest.fail("reported"))
+    fake_cli(monkeypatch, tmp_path, json.dumps({"subtype": "success", "structured_output": {"text": "Hello"}, "modelUsage": USAGE}))
+    providers.transform(config, "english_formal", "Ahoj", threading.Event())
+    account_broker.cache.clear()
+    broker.reply(broker_answer(report="report-line"))
+    fake_cli(monkeypatch, tmp_path, json.dumps({"subtype": "success", "structured_output": {"text": "Hello"}, "modelUsage": {}}))
+    providers.transform(config, "english_formal", "Ahoj", threading.Event())
+
+
+def test_a_recorded_report_gets_the_result_on_stdin_and_logs_nothing(broker, caplog):
+    broker.reply(json.dumps({"ok": True, "value": {"recorded": True}}))
+    result = json.dumps({"type": "result", "result": "Účet", "modelUsage": USAGE}, ensure_ascii=False)
+    account_broker.report_later(broker.command, result).join(30)
+    assert broker.stdin() == result
+    assert caplog.records == []
+
+
+@pytest.mark.parametrize("output,code,cause", [
+    (json.dumps({"ok": True, "value": {"recorded": False, "reason": "jamat-unavailable"}}), 0, "not recorded (jamat-unavailable)"),
+    ("not json", 0, "unreadable answer"),
+    ('{"ok":false}', 2, "Process exited with code 2"),
+])
+def test_a_failed_report_logs_one_line_and_never_raises(broker, caplog, output, code, cause):
+    broker.reply(output, code=code)
+    for _ in range(2):
+        account_broker.report(broker.command, "{}")
+    assert [r.getMessage() for r in caplog.records] == [f"usage report: {cause}"]
+
+
+def test_account_broker_setting_validation():
+    value = copy.deepcopy(DEFAULT)
+    value.pop("accountBroker")
+    assert validate(value)["accountBroker"] == ""
+    assert validate({**DEFAULT, "accountBroker": "broker {caller}"})["accountBroker"] == "broker {caller}"
+    with pytest.raises(ValueError, match="account broker"):
+        validate({**DEFAULT, "accountBroker": 5})
+
+
+def diagnostics_lines(monkeypatch, command):
+    from types import SimpleNamespace
+
+    from desktop_ai_assistant import controller
+    def missing(name):
+        raise RuntimeError("not installed")
+    monkeypatch.setattr(controller, "command", missing)
+    lines = []
+    stub = SimpleNamespace(browser=SimpleNamespace(clients=[]), engine=SimpleNamespace(cancel=threading.Event()),
+                           config=SimpleNamespace(value={**DEFAULT, "accountBroker": command}),
+                           notification=SimpleNamespace(emit=lines.append), work=lambda function: function())
+    controller.Controller.diagnostics(stub)
+    return lines[0].splitlines()
+
+
+def test_diagnostics_reports_the_broker_without_filling_the_cache(monkeypatch, broker):
+    assert diagnostics_lines(monkeypatch, "") == ["Browser connections: 0", "claude: not installed", "codex: not installed"]
+    assert diagnostics_lines(monkeypatch, broker.command)[-1] == "Account broker: Práce Účet"
+    assert account_broker.cache == {}
+    broker.reply("broken")
+    assert diagnostics_lines(monkeypatch, broker.command)[-1] == "Account broker: no answer (unreadable answer)"
+    assert len(broker.calls()) == 2
+
+
+def test_claude_accounts_validation(tmp_path):
+    value = copy.deepcopy(DEFAULT)
+    value.pop("claudeAccounts")
+    value.pop("claudeAccount")
+    validated = validate(value)
+    assert validated["claudeAccounts"] == [] and validated["claudeAccount"] == ""
+    custom_dir = str(tmp_path / "work-profile")
+    good = {**DEFAULT, "claudeAccount": "work", "claudeAccounts": [
+        {"id": "work", "name": "  Work  ", "configDir": f"  {custom_dir}  "},
+        {"id": "backup_2", "name": "Backup"},
+    ]}
+    normalized = validate(good)
+    assert normalized["claudeAccounts"] == [
+        {"id": "work", "name": "Work", "configDir": custom_dir},
+        {"id": "backup_2", "name": "Backup", "configDir": ""},
+    ]
+    for bad in (
+        {"claudeAccounts": "not-a-list"},
+        {"claudeAccounts": [{"id": "work", "name": "Work", "extra": 1}]},
+        {"claudeAccounts": [{"id": "default", "name": "Main"}]},
+        {"claudeAccounts": [{"id": "bad id", "name": "Work"}]},
+        {"claudeAccounts": [{"id": "a", "name": "A"}, {"id": "a", "name": "B"}]},
+        {"claudeAccounts": [{"id": "work", "name": "   "}]},
+        {"claudeAccounts": [{"id": "work", "name": "Work", "configDir": "relative/path"}]},
+        {"claudeAccount": "missing", "claudeAccounts": []},
+    ):
+        with pytest.raises(ValueError):
+            validate({**DEFAULT, **bad})
+
+
+def test_claude_primary_account_sets_managed_and_custom_config_dir(monkeypatch, tmp_path):
+    providers.clear_claude_cooldowns()
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "inherited"))
+    custom_dir = tmp_path / "custom-work"
+    config = copy.deepcopy(DEFAULT)
+    config["claudeAccounts"] = [
+        {"id": "managed", "name": "Managed", "configDir": ""},
+        {"id": "custom", "name": "Custom", "configDir": str(custom_dir)},
+    ]
+    calls = fake_cli(monkeypatch, tmp_path, claude_success())
+    providers.transform(config, "english_formal", "Ahoj", threading.Event())
+    assert "CLAUDE_CONFIG_DIR" not in calls[0]["env"]
+    config["claudeAccount"] = "managed"
+    providers.transform(config, "english_formal", "Ahoj", threading.Event())
+    expected_managed = tmp_path / "claude-accounts" / "managed"
+    assert calls[1]["env"]["CLAUDE_CONFIG_DIR"] == str(expected_managed) and expected_managed.is_dir()
+    config["claudeAccount"] = "custom"
+    providers.transform(config, "english_formal", "Ahoj", threading.Event())
+    assert calls[2]["env"]["CLAUDE_CONFIG_DIR"] == str(custom_dir) and custom_dir.is_dir()
+
+
+def test_claude_failover_switches_account_on_limit_and_remembers_cooldown(monkeypatch, tmp_path, caplog):
+    providers.clear_claude_cooldowns()
+    monkeypatch.setenv("DESKTOP_AI_DATA", str(tmp_path))
+    monkeypatch.setattr(providers, "command", lambda name: ["cli"])
+    config = copy.deepcopy(DEFAULT)
+    config["claudeAccounts"] = [{"id": "work", "name": "Work", "configDir": ""}]
+    seen = []
+
+    def run(args, cancel, cwd=None, env=None, input_text="", timeout=90, shell=False):
+        seen.append(env.get("CLAUDE_CONFIG_DIR"))
+        if env.get("CLAUDE_CONFIG_DIR") is None:
+            return json.dumps({"subtype": "success", "is_error": True, "result": "You've hit your 5-hour limit · resets 10:10pm"})
+        return claude_success()
+
+    monkeypatch.setattr(providers, "run_process", run)
+    assert providers.transform(config, "english_formal", "Ahoj", threading.Event()) == "Hello"
+    work_dir = str(tmp_path / "claude-accounts" / "work")
+    assert seen == [None, work_dir]
+    assert any("Default unavailable, trying Work" in r.getMessage() for r in caplog.records)
+    # Next action starts directly on Work while Default is cooling down.
+    assert providers.transform(config, "english_formal", "Ahoj", threading.Event()) == "Hello"
+    assert seen == [None, work_dir, work_dir]
+    providers.clear_claude_cooldowns()
+    assert providers.transform(config, "english_formal", "Ahoj", threading.Event()) == "Hello"
+    assert seen[-2:] == [None, work_dir]
+
+
+def test_claude_failover_does_not_retry_non_account_error_or_cancelled(monkeypatch, tmp_path):
+    providers.clear_claude_cooldowns()
+    monkeypatch.setenv("DESKTOP_AI_DATA", str(tmp_path))
+    monkeypatch.setattr(providers, "command", lambda name: ["cli"])
+    config = copy.deepcopy(DEFAULT)
+    config["claudeAccounts"] = [{"id": "work", "name": "Work", "configDir": ""}]
+    seen = []
+
+    def fail_generic(args, cancel, cwd=None, env=None, input_text="", timeout=90, shell=False):
+        seen.append(env.get("CLAUDE_CONFIG_DIR"))
+        raise RuntimeError("Claude did not complete successfully: Invalid JSON schema")
+
+    monkeypatch.setattr(providers, "run_process", fail_generic)
+    with pytest.raises(RuntimeError, match="Invalid JSON schema"):
+        providers.transform(config, "english_formal", "Ahoj", threading.Event())
+    assert seen == [None] and providers.claude_cooldowns == {}
+
+    def fail_cancel(args, cancel, cwd=None, env=None, input_text="", timeout=90, shell=False):
+        seen.append("cancel")
+        raise Cancelled("Cancelled")
+
+    monkeypatch.setattr(providers, "run_process", fail_cancel)
+    with pytest.raises(Cancelled):
+        providers.transform(config, "english_formal", "Ahoj", threading.Event())
+    assert seen == [None, "cancel"]
+
+
+def test_claude_broker_precedence_and_fallback_to_accounts_on_no_answer(monkeypatch, tmp_path, broker):
+    providers.clear_claude_cooldowns()
+    config = copy.deepcopy(DEFAULT)
+    config["accountBroker"] = broker.command
+    config["claudeAccount"] = "work"
+    config["claudeAccounts"] = [{"id": "work", "name": "Work", "configDir": ""}]
+    calls = fake_cli(monkeypatch, tmp_path, claude_success())
+    providers.transform(config, "english_formal", "Ahoj", threading.Event())
+    assert calls[0]["env"]["CLAUDE_CONFIG_DIR"] == "C:/profiles/prace-1"
+    account_broker.cache.clear()
+    broker.reply('{"ok":false}', code=2)
+    providers.transform(config, "english_formal", "Ahoj", threading.Event())
+    assert calls[1]["env"]["CLAUDE_CONFIG_DIR"] == str(tmp_path / "claude-accounts" / "work")
+
+
+def test_run_process_surfaces_claude_json_stdout_on_nonzero_exit():
+    payload = json.dumps({"type": "result", "is_error": True, "result": "Not logged in · Please run /login"})
+    code = f"import sys; sys.stderr.write('Warning: no stdin\\n'); sys.stdout.write({payload!r}); sys.exit(1)"
+    with pytest.raises(RuntimeError, match="Not logged in"):
+        run_process([sys.executable, "-c", code], threading.Event())
+
+
+def test_diagnostics_checks_all_claude_accounts(monkeypatch, tmp_path):
+    from types import SimpleNamespace
+
+    from desktop_ai_assistant import controller
+    monkeypatch.setenv("DESKTOP_AI_DATA", str(tmp_path))
+    monkeypatch.setattr(controller, "command", lambda name: [name])
+    work_dir = str(tmp_path / "claude-accounts" / "work")
+
+    def fake_run(args, cancel, cwd=None, env=None, input_text="", timeout=10, shell=False):
+        if args == ["claude", "--version"]:
+            return "2.1.332 (Claude Code)"
+        if args == ["codex", "--version"]:
+            return "codex 0.1"
+        if args == ["claude", "auth", "status"]:
+            if env.get("CLAUDE_CONFIG_DIR") == work_dir:
+                return '{"loggedIn": true}'
+            raise RuntimeError("not signed in")
+        return "ok"
+
+    monkeypatch.setattr(controller, "run_process", fake_run)
+    lines = []
+    cfg = {**DEFAULT, "claudeAccount": "work", "claudeAccounts": [{"id": "work", "name": "Work", "configDir": ""}]}
+    stub = SimpleNamespace(browser=SimpleNamespace(clients=[]), engine=SimpleNamespace(cancel=threading.Event()),
+                           config=SimpleNamespace(value=cfg),
+                           notification=SimpleNamespace(emit=lines.append), work=lambda function: function())
+    controller.Controller.diagnostics(stub)
+    assert lines[0].splitlines() == [
+        "Browser connections: 0",
+        "2.1.332 (Claude Code) (Default): sign-in required",
+        "Claude · Work, primary: signed in",
+        "codex 0.1: signed in",
+    ]
+
+
+def test_login_claude_account_uses_isolated_config_dir(monkeypatch, tmp_path):
+    from types import SimpleNamespace
+
+    from desktop_ai_assistant import controller
+    monkeypatch.setenv("DESKTOP_AI_DATA", str(tmp_path))
+    monkeypatch.setattr(controller, "command", lambda name: ["claude.exe"])
+    launched = []
+
+    class FakeProc:
+        returncode = 0
+        def poll(self):
+            return 0
+
+    def fake_popen(args, cwd=None, env=None, creationflags=0):
+        launched.append((args, env))
+        return FakeProc()
+
+    monkeypatch.setattr(controller.subprocess, "Popen", fake_popen)
+    statuses = []
+    stub = SimpleNamespace(
+        engine=SimpleNamespace(cancel=threading.Event()),
+        config=SimpleNamespace(value=copy.deepcopy(DEFAULT)),
+        notification=SimpleNamespace(emit=statuses.append),
+        set_status=statuses.append,
+        work=lambda function: function(),
+        _sign_in_process=lambda args, env: controller.Controller._sign_in_process(stub, args, env),
+    )
+    controller.Controller.loginClaudeAccount(stub, "work", "")
+    expected_dir = tmp_path / "claude-accounts" / "work"
+    assert launched == [(["claude.exe", "auth", "login"], launched[0][1])]
+    assert launched[0][1]["CLAUDE_CONFIG_DIR"] == str(expected_dir) and expected_dir.is_dir()
+    assert statuses[-1] == "Sign-in completed"
+    launched.clear()
+    controller.Controller.loginClaudeAccount(stub, "bad id", "")
+    controller.Controller.loginClaudeAccount(stub, "work", "relative/dir")
+    assert launched == [] and "absolute path" in statuses[-1]

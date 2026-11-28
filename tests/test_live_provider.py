@@ -1,9 +1,11 @@
 import copy
 import os
 import threading
+
 import pytest
 from PySide6.QtCore import QBuffer, QByteArray, QIODevice, Qt
 from PySide6.QtGui import QColor, QFont, QGuiApplication, QImage, QPainter
+
 from desktop_ai_assistant.config import DEFAULT
 from desktop_ai_assistant.providers import answer, transform, translate
 from desktop_ai_assistant.text import EXPLAIN

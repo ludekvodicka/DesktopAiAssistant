@@ -2,10 +2,11 @@ import base64
 import hashlib
 import json
 import os
-from pathlib import Path
 import re
 import sys
 import winreg
+from pathlib import Path
+
 from .config import data_dir
 
 

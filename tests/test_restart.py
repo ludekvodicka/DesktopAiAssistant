@@ -1,10 +1,11 @@
 import copy
 import json
 import os
-from pathlib import Path
 import subprocess
 import sys
 import time
+from pathlib import Path
+
 import psutil
 import pytest
 import win32api
@@ -12,6 +13,7 @@ import win32con
 import win32gui
 import win32process
 from PySide6.QtCore import QLockFile
+
 from desktop_ai_assistant.config import DEFAULT
 from desktop_ai_assistant.providers import terminate
 from desktop_ai_assistant.winapi import foreground, send_keys

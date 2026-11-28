@@ -1,10 +1,12 @@
 import copy
 from types import SimpleNamespace
+
 import pytest
-from desktop_ai_assistant.engine import Engine
-from desktop_ai_assistant.config import DEFAULT
-from desktop_ai_assistant.history import History
+
 from desktop_ai_assistant import engine as engine_module
+from desktop_ai_assistant.config import DEFAULT
+from desktop_ai_assistant.engine import Engine
+from desktop_ai_assistant.history import History
 
 
 class TextField:

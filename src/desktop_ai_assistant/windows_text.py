@@ -1,21 +1,24 @@
+import ctypes as C
 import multiprocessing as mp
 import threading
 import time
 import uuid
-import ctypes as C
 from ctypes import wintypes as W
+
 import pythoncom
 import win32gui
-from .winapi import same_target, target_exists, send_keys, wait_modifiers, terminal
+
 from .input_monitor import InputMonitor
 from .scintilla import Scintilla
-from .uia_text import UiaText
 from .text import TextAccessDenied
+from .uia_text import UiaText
+from .winapi import same_target, send_keys, target_exists, terminal, wait_modifiers
 
 
 def _worker(connection, revision):
     import comtypes
     import comtypes.client
+
     from .clipboard import Clipboard, copy_mime_data, source_from_mime
     comtypes.CoInitializeEx(2)
     pythoncom.OleInitialize()

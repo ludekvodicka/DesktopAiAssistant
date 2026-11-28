@@ -1,8 +1,12 @@
 import copy
 import json
 import os
+import re
 from pathlib import Path
+
 from .text import LANGUAGES, RULES
+
+CLAUDE_ACCOUNT_ID = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 
 
 def data_dir():
@@ -32,6 +36,9 @@ DEFAULT = {
     "macros": [{"id": "english", "name": "Fix English", "steps": [{"type": "ai", "value": "english_formal"}]},
                {"id": "snippet", "name": "Quick reply", "steps": [{"type": "text", "value": "Thanks, I will take a look."}]}],
     "jamat": {"cli": "", "directory": "", "controller": "", "channel": "development"},
+    "accountBroker": "",
+    "claudeAccount": "",
+    "claudeAccounts": [],
 }
 
 
@@ -85,6 +92,32 @@ def validate(value):
         raise ValueError("Invalid size or retention")
     if not isinstance(result["models"], dict) or any(not isinstance(result["models"].get(p), str) for p in ("codex", "claude")):
         raise ValueError("Invalid models")
+    if not isinstance(result["accountBroker"], str):
+        raise ValueError("Invalid account broker command")
+    if not isinstance(result["claudeAccounts"], list):
+        raise ValueError("Invalid Claude accounts")
+    claude_ids = set()
+    normalized_accounts = []
+    for account in result["claudeAccounts"]:
+        if not isinstance(account, dict) or set(account) - {"id", "name", "configDir"}:
+            raise ValueError("Invalid Claude account entry")
+        identifier = account.get("id")
+        if not isinstance(identifier, str) or not CLAUDE_ACCOUNT_ID.fullmatch(identifier) or identifier == "default" or identifier in claude_ids:
+            raise ValueError("Claude account IDs must be unique and use letters, digits, ., _ or -")
+        name = account.get("name")
+        if not isinstance(name, str) or not name.strip() or len(name) > 80:
+            raise ValueError("A Claude account needs a name (up to 80 characters)")
+        config_dir = account.get("configDir", "")
+        if not isinstance(config_dir, str) or len(config_dir) > 500:
+            raise ValueError("Invalid Claude account folder")
+        config_dir = config_dir.strip()
+        if config_dir and not Path(config_dir).is_absolute():
+            raise ValueError("Claude account folder must be an absolute path")
+        claude_ids.add(identifier)
+        normalized_accounts.append({"id": identifier, "name": name.strip(), "configDir": config_dir})
+    result["claudeAccounts"] = normalized_accounts
+    if not isinstance(result["claudeAccount"], str) or (result["claudeAccount"] and result["claudeAccount"] not in claude_ids):
+        raise ValueError("Unknown active Claude account")
     if not isinstance(result["nativeLanguage"], str) or result["nativeLanguage"] not in LANGUAGES:
         raise ValueError("Unknown native language")
     if isinstance(result["rules"], dict):

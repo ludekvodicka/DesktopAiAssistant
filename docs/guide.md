@@ -8,7 +8,7 @@ Use **New submenu** to group up to six actions. Submenus may contain other subme
 
 ## Language actions
 
-**Languages** selects the provider, your native language, social lowercase output, and rules for each action. **Connections** checks the CLI and provides sign-in controls. Codex uses an app-specific login directory; Claude uses its existing CLI authentication.
+**Languages** selects the provider, your native language, social lowercase output, and rules for each action. **Connections** checks the CLI and provides sign-in controls. Codex uses an app-specific login directory; Claude uses its existing CLI authentication, and you can add extra Claude accounts with separate profile folders and automatic failover on usage limits or sign-in errors, or configure an optional account broker command.
 
 ![Language settings for writing, translation and explanation](images/languages.png)
 

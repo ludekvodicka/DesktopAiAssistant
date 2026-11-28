@@ -1,7 +1,7 @@
 import ctypes as C
-from ctypes import wintypes as W
-import os
 import time
+from ctypes import wintypes as W
+
 import psutil
 import win32gui
 import win32process

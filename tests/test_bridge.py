@@ -1,12 +1,13 @@
 import json
 import os
-from pathlib import Path
 import struct
 import subprocess
 import sys
 import threading
 import time
+
 import pytest
+
 from desktop_ai_assistant.bridge import BrowserBridge, BrowserRequestError
 
 

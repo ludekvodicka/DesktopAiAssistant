@@ -1,10 +1,18 @@
 import os
 from types import SimpleNamespace
+
 import pytest
 from PySide6.QtCore import QMimeData, QUrl
-from PySide6.QtGui import QGuiApplication, QImage, QColor
-from desktop_ai_assistant.clipboard import Clipboard, copy_mime_data, source_from_mime, image_png, EXCLUDE
+from PySide6.QtGui import QColor, QGuiApplication, QImage
+
 from desktop_ai_assistant import clipboard as clipboard_module
+from desktop_ai_assistant.clipboard import (
+    EXCLUDE,
+    Clipboard,
+    copy_mime_data,
+    image_png,
+    source_from_mime,
+)
 
 
 @pytest.fixture

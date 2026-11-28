@@ -1,19 +1,22 @@
 import threading
 import time
+
 import psutil
 import pytest
 import win32con
 import win32gui
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QTextCursor
-from PySide6.QtWidgets import QApplication, QTextEdit, QWidget, QVBoxLayout
+from PySide6.QtWidgets import QApplication, QTextEdit, QVBoxLayout, QWidget
+
+from desktop_ai_assistant import windows_text
 from desktop_ai_assistant.windows_text import WindowsText
 from desktop_ai_assistant.windows_text import _worker as real_worker
-from desktop_ai_assistant import windows_text
 
 
 def background_worker(connection, revision):
     import comtypes.client
+
     from desktop_ai_assistant import clipboard
     state = {}
     class Requests:

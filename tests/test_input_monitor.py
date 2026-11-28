@@ -1,10 +1,19 @@
 import ctypes as C
 import time
-import win32gui
+
 import win32api
 import win32con
+import win32gui
+
 from desktop_ai_assistant.input_monitor import InputMonitor
-from desktop_ai_assistant.winapi import Input, InputUnion, KeyboardInput, MouseInput, INPUT_MARKER, user32
+from desktop_ai_assistant.winapi import (
+    INPUT_MARKER,
+    Input,
+    InputUnion,
+    KeyboardInput,
+    MouseInput,
+    user32,
+)
 
 
 def send(*events):

@@ -1,8 +1,10 @@
 from pathlib import Path
+
 import pytest
 from PySide6.QtCore import QEvent, QObject, QPoint, QPointF, QRect, Qt
 from PySide6.QtGui import QColor, QGuiApplication, QImage, QMouseEvent, QPainter, QPixmap
 from PySide6.QtTest import QTest
+
 import desktop_ai_assistant
 from desktop_ai_assistant import region as region_module
 from desktop_ai_assistant.region import RegionPicker

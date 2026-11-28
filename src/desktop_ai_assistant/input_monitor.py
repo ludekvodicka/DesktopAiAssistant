@@ -1,7 +1,8 @@
 import ctypes as C
-from ctypes import wintypes as W
 import multiprocessing as mp
+from ctypes import wintypes as W
 from multiprocessing.connection import wait
+
 from .winapi import INPUT_MARKER
 
 

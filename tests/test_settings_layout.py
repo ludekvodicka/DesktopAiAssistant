@@ -1,12 +1,13 @@
 import copy
 import json
-from pathlib import Path
 import time
-from PySide6.QtCore import QObject, QMetaObject, QPointF, Q_ARG, Qt, QUrl
+from pathlib import Path
+
+from PySide6.QtCore import Q_ARG, QMetaObject, QPointF, Qt, QUrl
 from PySide6.QtQml import QQmlApplicationEngine
-from PySide6.QtQuick import QQuickItem
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
+
 import desktop_ai_assistant
 from desktop_ai_assistant.config import DEFAULT
 from desktop_ai_assistant.controller import Controller
@@ -133,6 +134,113 @@ def test_language_settings_pickers_and_history_follow_the_draft(tmp_path, monkey
         settle()
         assert window.property("historyRows").toVariant()[0]["displayAction"] == "Translate to CZ · from screen region"
         assert "Translate to CZ · from screen region" in texts(window.contentItem())
+        assert not warnings, warnings
+    finally:
+        backend.close()
+        app.removeNativeEventFilter(backend.hotkeys)
+        import shiboken6
+        shiboken6.delete(qml)
+
+
+def test_account_broker_field_follows_the_draft_and_saves(tmp_path, monkeypatch):
+    monkeypatch.setenv("DESKTOP_AI_DATA", str(tmp_path))
+    config = copy.deepcopy(DEFAULT)
+    config.update(hotkey="Ctrl+Alt+F11", stopHotkey="Ctrl+Alt+F12", accountBroker="old {caller} {purpose}")
+    (tmp_path / "settings.json").write_text(json.dumps(config), "utf-8")
+    app = QApplication.instance() or QApplication([])
+    backend = Controller(app)
+    backend.monitor.stop()
+    monkeypatch.setattr(backend, "set_autostart", lambda enabled: None)
+    qml = QQmlApplicationEngine()
+    qml.rootContext().setContextProperty("backend", backend)
+    qml.rootContext().setContextProperty("updates", Updates.create(app, busy=lambda: False))
+    qml.load(QUrl.fromLocalFile(str(Path(desktop_ai_assistant.__file__).parent / "qml/Settings.qml")))
+    window = qml.rootObjects()[0]
+    try:
+        window.show()
+        window.setProperty("page", 5)
+        for _ in range(12):
+            app.processEvents()
+            time.sleep(0.01)
+        field = named_item(window.contentItem(), "accountBroker")
+        assert field.property("text") == "old {caller} {purpose}"
+        field.setProperty("text", "new {caller} {purpose}")
+        assert QMetaObject.invokeMethod(field, "editingFinished")
+        draft = window.property("draft").toVariant()
+        assert draft["accountBroker"] == "new {caller} {purpose}"
+        assert backend.saveSettings(json.dumps(draft))
+        assert json.loads((tmp_path / "settings.json").read_text("utf-8"))["accountBroker"] == "new {caller} {purpose}"
+    finally:
+        backend.close()
+        app.removeNativeEventFilter(backend.hotkeys)
+        import shiboken6
+        shiboken6.delete(qml)
+
+
+def test_claude_accounts_ui_adds_reorders_selects_removes_and_saves(tmp_path, monkeypatch):
+    monkeypatch.setenv("DESKTOP_AI_DATA", str(tmp_path))
+    config = copy.deepcopy(DEFAULT)
+    config.update(hotkey="Ctrl+Alt+F11", stopHotkey="Ctrl+Alt+F12")
+    (tmp_path / "settings.json").write_text(json.dumps(config), "utf-8")
+    app = QApplication.instance() or QApplication([])
+    backend = Controller(app)
+    backend.monitor.stop()
+    monkeypatch.setattr(backend, "set_autostart", lambda enabled: None)
+    qml = QQmlApplicationEngine()
+    warnings = []
+    qml.warnings.connect(lambda items: warnings.extend(str(item) for item in items))
+    qml.rootContext().setContextProperty("backend", backend)
+    qml.rootContext().setContextProperty("updates", Updates.create(app, busy=lambda: False))
+    qml.load(QUrl.fromLocalFile(str(Path(desktop_ai_assistant.__file__).parent / "qml/Settings.qml")))
+    window = qml.rootObjects()[0]
+
+    def settle():
+        for _ in range(12):
+            app.processEvents()
+            time.sleep(0.01)
+
+    try:
+        window.show()
+        window.setProperty("page", 5)
+        settle()
+        add_btn = named_item(window.contentItem(), "addClaudeAccount")
+        assert QMetaObject.invokeMethod(add_btn, "clicked")
+        assert QMetaObject.invokeMethod(add_btn, "clicked")
+        settle()
+        name0 = named_item(window.contentItem(), "claudeAccountName0")
+        name1 = named_item(window.contentItem(), "claudeAccountName1")
+        dir1 = named_item(window.contentItem(), "claudeAccountDir1")
+        custom_dir = str(tmp_path / "work-claude")
+        name0.setProperty("text", "Backup")
+        assert QMetaObject.invokeMethod(name0, "editingFinished")
+        name1.setProperty("text", "Work")
+        assert QMetaObject.invokeMethod(name1, "editingFinished")
+        dir1.setProperty("text", custom_dir)
+        assert QMetaObject.invokeMethod(dir1, "editingFinished")
+        settle()
+        up1 = named_item(window.contentItem(), "claudeAccountUp1")
+        assert QMetaObject.invokeMethod(up1, "clicked")
+        settle()
+        choice = named_item(window.contentItem(), "claudeAccountChoice")
+        choice.setProperty("currentIndex", 1)
+        assert QMetaObject.invokeMethod(choice, "activated", Q_ARG(int, 1))
+        settle()
+        draft = window.property("draft").toVariant()
+        assert draft["claudeAccount"] == "account-2"
+        assert draft["claudeAccounts"] == [
+            {"id": "account-2", "name": "Work", "configDir": custom_dir},
+            {"id": "account-1", "name": "Backup", "configDir": ""},
+        ]
+        assert backend.saveSettings(json.dumps(draft))
+        saved = json.loads((tmp_path / "settings.json").read_text("utf-8"))
+        assert saved["claudeAccount"] == "account-2"
+        assert saved["claudeAccounts"] == draft["claudeAccounts"]
+        remove0 = named_item(window.contentItem(), "claudeAccountRemove0")
+        assert QMetaObject.invokeMethod(remove0, "clicked")
+        settle()
+        draft_after = window.property("draft").toVariant()
+        assert draft_after["claudeAccount"] == ""
+        assert [x["id"] for x in draft_after["claudeAccounts"]] == ["account-1"]
         assert not warnings, warnings
     finally:
         backend.close()

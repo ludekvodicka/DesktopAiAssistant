@@ -1,13 +1,14 @@
 import hashlib
 import json
-from multiprocessing.connection import Listener, Client
 import os
 import struct
 import sys
 import threading
 import uuid
+from multiprocessing.connection import Client, Listener
+
 from .config import data_dir
-from .history import encrypt, decrypt
+from .history import decrypt, encrypt
 
 
 def credentials():

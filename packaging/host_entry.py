@@ -1,4 +1,5 @@
 import sys
+
 from desktop_ai_assistant.shared.desktop.autoupdate.helper import UpdateHelper
 
 if __name__ == "__main__":

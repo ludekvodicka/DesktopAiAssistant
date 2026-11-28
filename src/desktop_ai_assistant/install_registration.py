@@ -1,6 +1,6 @@
 import logging
-from pathlib import Path
 import winreg
+from pathlib import Path
 
 log = logging.getLogger(__name__)
 

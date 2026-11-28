@@ -1,7 +1,9 @@
 import json
-from pathlib import Path
 from contextlib import nullcontext
+from pathlib import Path
+
 import pytest
+
 from desktop_ai_assistant import browser_setup
 
 

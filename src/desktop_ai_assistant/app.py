@@ -1,8 +1,8 @@
 import argparse
 import multiprocessing
 import os
-from pathlib import Path
 import sys
+from pathlib import Path
 
 
 def main():
@@ -15,11 +15,12 @@ def main():
         raise SystemExit(native_host())
     os.environ["QT_QUICK_CONTROLS_STYLE"] = "Material"
     os.environ["QT_QUICK_CONTROLS_MATERIAL_VARIANT"] = "Dense"
-    from PySide6.QtCore import QLockFile, QProcess, QTimer, Qt, QUrl
-    from PySide6.QtGui import QAction, QIcon, QPixmap, QPainter, QColor, QCursor, QFont
+    from PySide6.QtCore import QLockFile, QProcess, Qt, QTimer, QUrl
+    from PySide6.QtGui import QAction, QColor, QCursor, QFont, QIcon, QPainter, QPixmap
     from PySide6.QtQml import QQmlApplicationEngine
     from PySide6.QtQuick import QQuickView
-    from PySide6.QtWidgets import QApplication, QSystemTrayIcon, QMenu, QMessageBox
+    from PySide6.QtWidgets import QApplication, QMenu, QMessageBox, QSystemTrayIcon
+
     from . import __version__
     from .config import data_dir
     from .controller import Controller

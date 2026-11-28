@@ -1,16 +1,18 @@
 import copy
 import json
 import os
-from pathlib import Path
 import sqlite3
 import subprocess
 import sys
 import time
+from pathlib import Path
+
+import pytest
 import win32api
 import win32con
 import win32gui
 import win32process
-import pytest
+
 from desktop_ai_assistant.config import DEFAULT
 from desktop_ai_assistant.history import decrypt
 from desktop_ai_assistant.providers import terminate

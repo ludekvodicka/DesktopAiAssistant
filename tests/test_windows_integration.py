@@ -1,17 +1,18 @@
 import threading
 import time
-import ctypes
+
+import pytest
 import pythoncom
+import win32api
 import win32clipboard
 import win32con
 import win32gui
-import win32api
 import win32process
-import pytest
+
 from desktop_ai_assistant.clipboard import Clipboard
 from desktop_ai_assistant.engine import Engine
-from desktop_ai_assistant.windows_text import WindowsText
 from desktop_ai_assistant.winapi import foreground
+from desktop_ai_assistant.windows_text import WindowsText
 
 
 def open_edit(style):

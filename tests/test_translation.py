@@ -1,16 +1,28 @@
 import copy
 import json
 import threading
-from pathlib import Path
 import time
+from pathlib import Path
 from types import SimpleNamespace
+
 import pytest
-from PySide6.QtCore import QMetaObject, QMimeData, QPoint, QPointF, QRect, Q_ARG, Q_RETURN_ARG, Qt, QUrl
+from PySide6.QtCore import (
+    Q_ARG,
+    Q_RETURN_ARG,
+    QMetaObject,
+    QMimeData,
+    QPoint,
+    QPointF,
+    QRect,
+    Qt,
+    QUrl,
+)
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuick import QQuickItem
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
+
 import desktop_ai_assistant
 from desktop_ai_assistant import translation
 from desktop_ai_assistant.config import DEFAULT

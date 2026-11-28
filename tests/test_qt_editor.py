@@ -1,12 +1,14 @@
 import threading
 import time
+
 import win32api
 import win32gui
 import win32process
 from PySide6.QtGui import QTextCursor
-from PySide6.QtWidgets import QApplication, QTextEdit, QWidget, QVBoxLayout
-from desktop_ai_assistant.windows_text import WindowsText
+from PySide6.QtWidgets import QApplication, QTextEdit, QVBoxLayout, QWidget
+
 from desktop_ai_assistant.winapi import foreground
+from desktop_ai_assistant.windows_text import WindowsText
 
 
 def test_qt_uia_selection_whole_and_mouse_motion():

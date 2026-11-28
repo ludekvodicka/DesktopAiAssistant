@@ -2,26 +2,45 @@ import copy
 import json
 import math
 import os
-from pathlib import Path
 import re
 import subprocess
 import sys
 import threading
-import time
 import winreg
-from PySide6.QtCore import QObject, Signal, Slot, Property, QTimer, QUrl
-from PySide6.QtGui import QGuiApplication, QDesktopServices
+from pathlib import Path
+
+from PySide6.QtCore import Property, QObject, QTimer, QUrl, Signal, Slot
+from PySide6.QtGui import QDesktopServices, QGuiApplication
 from PySide6.QtWidgets import QFileDialog
-from .config import Config, DEFAULT, EDITS, EXPLANATIONS, GROUPS, TRANSLATIONS, validate, data_dir
-from .history import History
-from .windows_text import WindowsText
+
+from . import account_broker
 from .bridge import BrowserBridge
+from .config import (
+    CLAUDE_ACCOUNT_ID,
+    DEFAULT,
+    EDITS,
+    EXPLANATIONS,
+    GROUPS,
+    TRANSLATIONS,
+    Config,
+    data_dir,
+    validate,
+)
 from .engine import Engine
-from .geometry import RING_RADII, ring_geometry, sector, point
-from .winapi import Hotkeys, foreground, same_target, parse_key, user32, window_at_cursor
-from .providers import clean_jobs, command, provider_env, run_process
-from .translation import Translator
+from .geometry import RING_RADII, point, ring_geometry, sector
+from .history import History
+from .providers import (
+    claude_account_env,
+    clean_jobs,
+    clear_claude_cooldowns,
+    command,
+    provider_env,
+    run_process,
+)
 from .text import LANGUAGES, SOURCES
+from .translation import Translator
+from .winapi import Hotkeys, foreground, parse_key, same_target, user32, window_at_cursor
+from .windows_text import WindowsText
 
 LABELS = {"english": "Fix EN", "english_formal": "Formal", "english_social": "Social", "reader": "Explain",
           "translate_selection": "Selection", "translate_region": "Region", "translate_clipboard": "Clipboard",
@@ -483,6 +502,7 @@ class Controller(QObject):
             value = validate(json.loads(text))
             self.configure_hotkeys(value)
             self.config.save(value)
+            clear_claude_cooldowns()
             self.set_autostart(value["autostart"])
             self.refresh()
             self.set_status("Settings saved")
@@ -565,45 +585,89 @@ class Controller(QObject):
             except Exception as error:
                 self.set_status(str(error))
 
+    def _sign_in_process(self, args, env):
+        process = subprocess.Popen(args, cwd=data_dir(), env=env, creationflags=subprocess.CREATE_NEW_CONSOLE)
+        self.notification.emit("Complete sign-in in the authentication window")
+        while process.poll() is None:
+            if self.engine.cancel.wait(0.2):
+                from .providers import terminate
+                terminate(process)
+                return
+        if process.returncode:
+            raise RuntimeError("Sign-in did not complete")
+        self.notification.emit("Sign-in completed")
+
     @Slot(str)
     def login(self, provider):
         def sign_in():
             args = command(provider)
             if provider == "codex":
                 args += ["login", "--device-auth"]
+                env = provider_env("codex")
             elif provider == "claude":
                 args += ["auth", "login"]
+                env = claude_account_env(None, isolate_default=bool(self.config.value.get("claudeAccounts")))
             else:
                 raise ValueError("Unknown provider")
-            process = subprocess.Popen(args, cwd=data_dir(), env=provider_env(provider), creationflags=subprocess.CREATE_NEW_CONSOLE)
-            self.notification.emit("Complete sign-in in the authentication window")
-            while process.poll() is None:
-                if self.engine.cancel.wait(0.2):
-                    from .providers import terminate
-                    terminate(process)
-                    return
-            if process.returncode:
-                raise RuntimeError("Sign-in did not complete")
-            self.notification.emit("Sign-in completed")
+            self._sign_in_process(args, env)
+        self.work(sign_in)
+
+    @Slot(str, str)
+    def loginClaudeAccount(self, account_id, config_dir=""):
+        if not account_id:
+            self.login("claude")
+            return
+        if not CLAUDE_ACCOUNT_ID.fullmatch(account_id) or account_id == "default":
+            self.set_status("Invalid Claude account ID")
+            return
+        trimmed = config_dir.strip()
+        if trimmed and not Path(trimmed).is_absolute():
+            self.set_status("Claude account folder must be an absolute path")
+            return
+
+        def sign_in():
+            args = command("claude") + ["auth", "login"]
+            env = claude_account_env({"id": account_id, "configDir": trimmed}, create=True)
+            self._sign_in_process(args, env)
+            clear_claude_cooldowns()
         self.work(sign_in)
 
     @Slot()
     def diagnostics(self):
         def inspect():
             facts = [f"Browser connections: {len(self.browser.clients)}"]
+            broker_set = bool(self.config.value.get("accountBroker", "").strip())
+            claude_accounts = self.config.value.get("claudeAccounts") or []
+            active_claude = self.config.value.get("claudeAccount", "")
             for provider in ("claude", "codex"):
                 try:
                     args = command(provider)
                     version = run_process(args + ["--version"], self.engine.cancel, timeout=10).strip()
-                    auth_args = ["auth", "status"] if provider == "claude" else ["login", "status"]
-                    try:
-                        run_process(args + auth_args, self.engine.cancel, env=provider_env(provider), timeout=10)
-                        auth = "signed in"
-                    except RuntimeError:
-                        auth = "sign-in required"
-                    facts.append(f"{version}: {auth}")
+                    if provider == "claude" and claude_accounts:
+                        def auth_state(env):
+                            try:
+                                run_process(args + ["auth", "status"], self.engine.cancel, env=env, timeout=10)
+                                return "signed in"
+                            except RuntimeError:
+                                return "sign-in required"
+                        default_mark = ", primary" if not broker_set and not active_claude else ""
+                        facts.append(f"{version} (Default{default_mark}): {auth_state(claude_account_env(None, isolate_default=True))}")
+                        for account in claude_accounts:
+                            mark = ", primary" if not broker_set and active_claude == account["id"] else ""
+                            facts.append(f"Claude · {account['name']}{mark}: {auth_state(claude_account_env(account, create=False))}")
+                    else:
+                        auth_args = ["auth", "status"] if provider == "claude" else ["login", "status"]
+                        try:
+                            run_process(args + auth_args, self.engine.cancel, env=provider_env(provider), timeout=10)
+                            auth = "signed in"
+                        except RuntimeError:
+                            auth = "sign-in required"
+                        facts.append(f"{version}: {auth}")
                 except Exception as error:
                     facts.append(f"{provider}: {error}")
+            if broker_set:
+                value, cause = account_broker.ask(self.config.value["accountBroker"], "AiAssistant", "interactive", self.engine.cancel)
+                facts.append(f"Account broker: {value['account']['label']}" if value else f"Account broker: no answer ({cause})")
             self.notification.emit("\n".join(facts))
         self.work(inspect)
 

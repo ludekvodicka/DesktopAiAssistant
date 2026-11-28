@@ -1,7 +1,9 @@
 import copy
 import threading
-from PySide6.QtCore import QMimeData, QObject, Qt, QUrl, Signal, Slot, Property
+
+from PySide6.QtCore import Property, QMimeData, QObject, Qt, QUrl, Signal, Slot
 from PySide6.QtGui import QDesktopServices, QFont, QGuiApplication, QTextDocument
+
 from . import providers
 from .clipboard import source_from_mime
 from .text import EXPLAIN, LANGUAGES, READER_ACTIONS, SOURCES, clean_markdown

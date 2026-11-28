@@ -1,12 +1,14 @@
 import html
 import os
-from pathlib import Path
 import threading
+from pathlib import Path
 from urllib.parse import urlparse
+
 import win32gui
+
 from . import providers
 from .text import TAGS, TextAccessDenied
-from .winapi import same_target, target_exists, send_keys, activate, terminal
+from .winapi import activate, same_target, send_keys, target_exists, terminal
 
 
 class Engine:

@@ -1,7 +1,7 @@
 import comtypes
 import win32gui
-from .text import TextAccessDenied
 
+from .text import TextAccessDenied
 
 MAX_TEXT = 200000
 

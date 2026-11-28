@@ -1,18 +1,20 @@
-from pathlib import Path
 import copy
 import json
 import time
+from pathlib import Path
+
 import win32api
+import win32con
 import win32gui
 import win32process
-import win32con
 from PySide6.QtCore import Qt, QUrl
 from PySide6.QtGui import QColor
 from PySide6.QtQuick import QQuickView
 from PySide6.QtWidgets import QApplication
-from desktop_ai_assistant.controller import Controller
-from desktop_ai_assistant.config import DEFAULT
+
 import desktop_ai_assistant
+from desktop_ai_assistant.config import DEFAULT
+from desktop_ai_assistant.controller import Controller
 
 
 def test_real_overlay_does_not_take_foreground(tmp_path, monkeypatch):

@@ -12,6 +12,7 @@ ApplicationWindow {
     Material.accent: "#72e1c2"
     color: Material.theme === Material.Dark ? "#101925" : "#eef3f8"
     property var draft: JSON.parse(JSON.stringify(backend.settings))
+    property int claudeAccountsVersion: 0
     property int page: 0
     property int macroIndex: -1
     property int profileIndex: -1
@@ -22,7 +23,31 @@ ApplicationWindow {
     property string actionFilter: ""
     property var historyRows: backend.historyEntries.filter(entry => (!actionFilter || entry.displayAction === actionFilter) && ((entry.displayOriginal || '') + (entry.displayResult || '') + entry.displayAction).toLowerCase().includes(historyFilter.toLowerCase()))
     property var historyItem: historyRows.find(entry => entry.id === historyId) || ({})
-    function updateDraft() { draft = JSON.parse(JSON.stringify(draft)) }
+    function updateDraft() { draft = JSON.parse(JSON.stringify(draft)); claudeAccountsVersion++ }
+    function nextClaudeAccountId() {
+        let n = draft.claudeAccounts.length + 1
+        while (draft.claudeAccounts.some(a => a.id === 'account-' + n)) n++
+        return 'account-' + n
+    }
+    function addClaudeAccount() {
+        const id = nextClaudeAccountId()
+        draft.claudeAccounts.push({id: id, name: 'Claude ' + (draft.claudeAccounts.length + 2), configDir: ''})
+        updateDraft()
+    }
+    function removeClaudeAccount(index) {
+        const removed = draft.claudeAccounts[index]
+        if (removed && draft.claudeAccount === removed.id) draft.claudeAccount = ''
+        draft.claudeAccounts.splice(index, 1)
+        updateDraft()
+    }
+    function moveClaudeAccountUp(index) {
+        if (index <= 0) return
+        const items = draft.claudeAccounts
+        const prev = items[index - 1]
+        items[index - 1] = items[index]
+        items[index] = prev
+        updateDraft()
+    }
     function removeMacro() {
         const action = 'macro:' + draft.macros[macroIndex].id
         draft.slots = draft.slots.map((a, i) => { if (a !== action) return a; draft.slotAppearance[i] = {}; return '' })
@@ -266,17 +291,76 @@ ApplicationWindow {
                         GroupBox {
                             title: "AI accounts"; Layout.fillWidth: true
                             ColumnLayout {
-                                anchors.fill: parent
+                                anchors.fill: parent; spacing: 8
                                 Repeater {
                                     model: ['claude', 'codex']
                                     delegate: RowLayout {
                                         required property string modelData
                                         Label { text: modelData; Layout.preferredWidth: 70 }
-                                        TextField { Layout.fillWidth: true; text: window.draft.models[modelData]; placeholderText: "Default model from your account"; onEditingFinished: window.draft.models[modelData] = text }
+                                        TextField { Layout.fillWidth: true; text: window.draft.models[modelData]; placeholderText: "Default model from your account"; onTextEdited: window.draft.models[modelData] = text; onEditingFinished: window.draft.models[modelData] = text }
                                         Button { text: "Sign in"; enabled: !backend.busy; onClicked: backend.login(modelData) }
                                     }
                                 }
-                                Label { text: "Codex uses a separate app login. No API-key fallback. Text is sent to the selected provider."; opacity: 0.6; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+                                RowLayout {
+                                    Layout.fillWidth: true; Layout.topMargin: 6
+                                    Label { text: "Additional Claude accounts"; font.weight: Font.DemiBold }
+                                    Item { Layout.fillWidth: true }
+                                    Button { objectName: "addClaudeAccount"; text: "+ Add Claude account"; onClicked: window.addClaudeAccount() }
+                                }
+                                RowLayout {
+                                    Layout.fillWidth: true; visible: window.draft.claudeAccounts.length > 0
+                                    Label { text: "Primary account"; Layout.preferredWidth: 110 }
+                                    ComboBox {
+                                        objectName: "claudeAccountChoice"
+                                        Layout.fillWidth: true
+                                        model: window.claudeAccountsVersion >= 0 ? [{id: "", name: "Default (system Claude)"}].concat(window.draft.claudeAccounts) : []
+                                        textRole: "name"; valueRole: "id"
+                                        currentIndex: Math.max(0, model.findIndex(a => a.id === (window.draft.claudeAccount || "")))
+                                        onActivated: { window.draft.claudeAccount = currentValue; window.updateDraft() }
+                                    }
+                                }
+                                Repeater {
+                                    model: window.draft.claudeAccounts
+                                    delegate: Frame {
+                                        required property var modelData
+                                        required property int index
+                                        Layout.fillWidth: true
+                                        contentItem: ColumnLayout {
+                                            spacing: 6
+                                            RowLayout {
+                                                TextField {
+                                                    objectName: "claudeAccountName" + index
+                                                    Layout.fillWidth: true
+                                                    text: modelData.name
+                                                    placeholderText: "Account name"
+                                                    Accessible.name: "Claude account name"
+                                                    onTextEdited: { window.draft.claudeAccounts[index].name = text; window.claudeAccountsVersion++ }
+                                                    onEditingFinished: { window.draft.claudeAccounts[index].name = text; window.claudeAccountsVersion++ }
+                                                }
+                                                Button { objectName: "claudeAccountUp" + index; text: "↑"; enabled: index > 0; onClicked: window.moveClaudeAccountUp(index) }
+                                                Button { objectName: "claudeAccountSignIn" + index; text: "Sign in"; enabled: !backend.busy; onClicked: backend.loginClaudeAccount(modelData.id, modelData.configDir || "") }
+                                                Button { objectName: "claudeAccountRemove" + index; text: "×"; onClicked: window.removeClaudeAccount(index) }
+                                            }
+                                            TextField {
+                                                objectName: "claudeAccountDir" + index
+                                                Layout.fillWidth: true
+                                                text: modelData.configDir || ""
+                                                placeholderText: "Optional profile folder (CLAUDE_CONFIG_DIR); blank = app-managed"
+                                                Accessible.name: "Claude account folder"
+                                                onTextEdited: window.draft.claudeAccounts[index].configDir = text
+                                                onEditingFinished: window.draft.claudeAccounts[index].configDir = text
+                                            }
+                                        }
+                                    }
+                                }
+                                Label {
+                                    visible: window.draft.claudeAccounts.length > 0
+                                    text: "When a Claude account hits a usage limit or is not signed in, the assistant automatically tries the next configured account."
+                                    opacity: 0.6; wrapMode: Text.WordWrap; Layout.fillWidth: true
+                                }
+                                Label { text: "Account broker command"; Layout.topMargin: 6 }
+                                TextField { objectName: "accountBroker"; Layout.fillWidth: true; text: window.draft.accountBroker; placeholderText: "Optional. Prints the Claude account to use; {caller} and {purpose} are replaced"; Accessible.name: "Account broker command"; onTextEdited: window.draft.accountBroker = text; onEditingFinished: window.draft.accountBroker = text }
+                                Label { text: "When the account broker answers, it overrides the Claude account list above. Codex uses a separate app login. No API-key fallback."; opacity: 0.6; wrapMode: Text.WordWrap; Layout.fillWidth: true }
                             }
                         }
                         GroupBox {

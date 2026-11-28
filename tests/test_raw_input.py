@@ -1,12 +1,14 @@
 import ctypes as C
 import os
-from pathlib import Path
 import subprocess
 import sys
 import threading
 import time
+from pathlib import Path
+
 import psutil
 import pytest
+
 import desktop_ai_assistant
 from desktop_ai_assistant import input_monitor, windows_text
 from desktop_ai_assistant.input_monitor import INPUT_MARKER, InputMonitor, RawInput, count

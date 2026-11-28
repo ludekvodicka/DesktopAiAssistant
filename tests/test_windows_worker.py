@@ -2,8 +2,10 @@ import multiprocessing as mp
 import os
 import time
 from types import SimpleNamespace
+
 import pytest
-from desktop_ai_assistant import windows_text, winapi
+
+from desktop_ai_assistant import winapi, windows_text
 
 
 def crash_worker(connection, revision):
@@ -82,11 +84,13 @@ def test_paste_refuses_a_terminal_without_starting_the_worker(adapter):
 def test_scintilla_reads_and_replaces_the_selection_in_notepad_plus_plus(tmp_path):
     import ctypes as C
     import subprocess
+
     import win32gui
     import win32process
+
     from desktop_ai_assistant.scintilla import Scintilla
     sample = tmp_path / "sample.txt"
-    sample.write_bytes("Příliš žluťoučký kůň\r\nhelo world\r\n".encode("utf-8"))
+    sample.write_bytes("Příliš žluťoučký kůň\r\nhelo world\r\n".encode())
     process = subprocess.Popen([r"C:\Program Files\Notepad++\notepad++.exe", "-multiInst", "-nosession", "-notabbar", str(sample)])
 
     def message(hwnd, code, wparam=0, lparam=0):

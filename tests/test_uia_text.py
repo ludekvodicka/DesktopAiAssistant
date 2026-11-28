@@ -1,7 +1,9 @@
 from types import SimpleNamespace
+
 import pytest
-from desktop_ai_assistant.uia_text import UiaText, MAX_TEXT
+
 from desktop_ai_assistant.text import TextAccessDenied
+from desktop_ai_assistant.uia_text import MAX_TEXT, UiaText
 
 
 class Range:

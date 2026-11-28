@@ -1,15 +1,14 @@
 import hashlib
 import socket
 import ssl
-from types import SimpleNamespace
 import urllib.error
+from types import SimpleNamespace
 
 import certifi
 import pytest
 
-from desktop_ai_assistant.update_transport import create_update_transport
 from desktop_ai_assistant.update_tls_check import INCIDENT_HOSTS, check
-
+from desktop_ai_assistant.update_transport import create_update_transport
 
 # The advisory's roots.json includes both TLS roots, the code-signing root and AAA.
 INCIDENT_ROOTS = {
@@ -76,6 +75,7 @@ def test_only_certificate_errors_prove_distrust():
 
 def test_tls_check_dispatch_precedes_normal_startup(monkeypatch, tmp_path):
     import sys
+
     from desktop_ai_assistant import app, update_tls_check
 
     calls = []

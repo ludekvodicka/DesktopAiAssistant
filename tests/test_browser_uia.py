@@ -1,18 +1,20 @@
 import os
 import time
+
 import psutil
 import pytest
 import win32gui
 import win32process
+
 from desktop_ai_assistant import windows_text
 from desktop_ai_assistant.text import TextAccessDenied
-
 
 pytestmark = pytest.mark.skipif(not os.environ.get("DESKTOP_AI_UIA_BROWSER_HWND"), reason="needs the owned browser UIA fixture window")
 
 
 def fixture_worker(connection, revision):
     import comtypes.client
+
     from desktop_ai_assistant import clipboard
     state = {}
 
@@ -96,6 +98,7 @@ def test_browser_uia_worker_reads_real_controls_and_defers_plain_insertion(monke
 @pytest.mark.skipif(os.environ.get("DESKTOP_AI_LIVE_TESTS") != "1", reason="needs an interactive desktop for the owned fixture paste")
 def test_browser_uia_verifies_foreground_paste_into_owned_fields():
     import comtypes.client
+
     from desktop_ai_assistant.winapi import foreground
     hwnd = int(os.environ["DESKTOP_AI_UIA_BROWSER_HWND"])
     assert win32gui.GetWindowText(hwnd).startswith("Desktop AI UIA fixture")

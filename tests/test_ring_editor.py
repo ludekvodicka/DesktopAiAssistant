@@ -1,18 +1,19 @@
 import copy
 import json
 from pathlib import Path
+
 import pytest
-from PySide6.QtCore import QObject, QPointF, QMetaObject, Q_ARG, Qt, QUrl
+from PySide6.QtCore import Q_ARG, QMetaObject, QObject, QPointF, Qt, QUrl
 from PySide6.QtQml import QQmlApplicationEngine
-from PySide6.QtQuick import QQuickItem
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
+from test_settings_layout import named_item
+
 import desktop_ai_assistant
-from desktop_ai_assistant.config import DEFAULT, Config, validate
 from desktop_ai_assistant import controller
+from desktop_ai_assistant.config import DEFAULT, Config, validate
 from desktop_ai_assistant.controller import Controller
 from desktop_ai_assistant.updates import Updates
-from test_settings_layout import named_item
 
 
 def test_folders_validate_references_cycles_and_migrate_old_appearance():
@@ -72,6 +73,7 @@ def test_labels_follow_native_language_without_restart(tmp_path, monkeypatch):
 
 def test_ring_limits_while_own_window_is_in_front_or_an_action_runs(tmp_path, monkeypatch):
     import os
+
     from desktop_ai_assistant import controller as controller_module
     monkeypatch.setenv("DESKTOP_AI_DATA", str(tmp_path))
     config = copy.deepcopy(DEFAULT)

@@ -6,9 +6,9 @@ Select text in another app, open the ring, and choose an action. Correct English
 
 ![Explain menu with translation, explanation and source submenus](docs/images/action-ring.png)
 
-**Windows preview, version 0.7.1.** Built with Python, PySide6 and Qt Quick. Releases provide a per-user Windows installer that keeps the app up to date; build instructions for source runs are below. Editor compatibility varies. Gmail still needs a full signed-in acceptance test.
+**Windows preview, version 0.8.0.** Built with Python, PySide6 and Qt Quick. Releases provide a per-user Windows installer that keeps the app up to date; build instructions for source runs are below. Editor compatibility varies. Gmail still needs a full signed-in acceptance test.
 
-Version 0.7.1 uses the bundled certifi 2026.10.19 trust store for every update request, including downloads, to reject the compromised eMudhra certificate chains.
+Version 0.8.0 adds native multi-account Claude support with automatic failover and an optional account broker command with token usage reporting.
 
 ## What it does
 
@@ -137,6 +137,22 @@ The output is `dist/DesktopAiAssistant`, including the desktop executable, `Desk
 Gmail supports compose bodies and subjects; recipient fields are refused. Other enabled HTTPS sites support plain `input` and `textarea` fields. General rich text outside Gmail is not supported.
 
 An app update also replaces the extension files. After updating the extension, reload it and refresh the affected page. The [guide](docs/guide.md) describes formatting, restore, and known limits.
+
+## Multiple Claude accounts and account broker (optional)
+
+You can configure multiple Claude accounts directly in **Settings → Connections → AI accounts** (`claudeAccounts` and `claudeAccount` in `%LOCALAPPDATA%/DesktopAiAssistant/settings.json`). Each added account uses its own `CLAUDE_CONFIG_DIR` folder (managed automatically under `%LOCALAPPDATA%/DesktopAiAssistant/claude-accounts/<id>`, or an optional absolute folder path) and has its own **Sign in** button. Choose the primary account and order the remaining ones; if an account hits a usage limit or is not signed in, the assistant automatically tries the next configured account and skips the failed one for five minutes. **Check connections** reports sign-in status for every configured Claude account.
+
+If you also use an external program that chooses an account by quota, set **Settings → Connections → AI accounts → Account broker command**, stored as `accountBroker`. While the field is empty, nothing changes and the local account list above applies. When the broker returns a valid answer, it overrides the local Claude account list. Codex runs, sign-in and the sign-in status check never use the broker.
+
+Before each Claude action the app replaces `{caller}` with `AiAssistant` and `{purpose}` with `interactive`, then runs the line through the Windows shell with a hidden window, closed input and a 10 s timeout. The command must print one UTF-8 JSON line and exit 0:
+
+```json
+{"ok": true, "value": {"brokerVersion": 1, "account": {"label": "Work"}, "env": {"set": {"CLAUDE_CONFIG_DIR": "C:\\path\\to\\profile"}, "unset": ["ANTHROPIC_API_KEY"]}, "reuseSeconds": 300}}
+```
+
+The app removes each `unset` variable from the `claude` process environment, assigns each `set` pair, and reuses the answer for `reuseSeconds`. Other members are ignored. A start failure, a timeout, a non-zero exit, an unknown placeholder or any other output runs the action unchanged and writes one console line, `account broker: no answer (<cause>)`. **Check connections** asks the command once and shows `Account broker: <label>` or the cause.
+
+Example: [Jamat](https://github.com/ludekvodicka/jamat) answers this command with its `accounts pick` CLI; copy the line from its **Tools → Usage → Callers** tab.
 
 ## Privacy and safety
 

@@ -2,6 +2,7 @@ from PySide6.QtCore import QObject, QRect, QTimer, QUrl, Signal, Slot
 from PySide6.QtGui import QCursor, QGuiApplication, QPixmap
 from PySide6.QtQml import QQmlComponent, QQmlEngine
 from PySide6.QtQuick import QQuickImageProvider
+
 from .clipboard import image_png
 from .winapi import user32
 

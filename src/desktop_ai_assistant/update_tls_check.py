@@ -1,21 +1,20 @@
 """Opt-in TLS acceptance check, also runnable inside the released GUI executable."""
 
 import argparse
-from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timezone
 import hashlib
 import json
 import os
-from pathlib import Path
 import ssl
 import sys
 import tempfile
 import urllib.error
+from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, datetime
+from pathlib import Path
 
 import certifi
 
 from . import __version__
-
 
 INCIDENT_HOSTS = tuple(
     f"{kind}-{series}{cross}-emudhra.we-have-a-problem.com"
@@ -67,12 +66,13 @@ def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("report", type=Path)
     options = parser.parse_args(argv)
-    report = {"version": __version__, "at": datetime.now(timezone.utc).isoformat(),
+    report = {"version": __version__, "at": datetime.now(UTC).isoformat(),
               "executable": sys.executable, "frozen": bool(getattr(sys, "frozen", False)),
               "python": sys.version, "openssl": ssl.OPENSSL_VERSION,
               "certifi": certifi.__version__, "results": [], "passed": False}
     try:
         from PySide6.QtCore import QCoreApplication
+
         from .updates import Updates
 
         app = QCoreApplication.instance() or QCoreApplication([])
