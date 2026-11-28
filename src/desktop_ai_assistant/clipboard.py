@@ -38,7 +38,12 @@ def image_png(image):
         image = image.scaled(2000, 2000, Qt.KeepAspectRatio, Qt.SmoothTransformation)
     for step in range(5):
         if step:
-            image = image.scaled(round(image.width() * 0.75), round(image.height() * 0.75), Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
+            image = image.scaled(
+                round(image.width() * 0.75),
+                round(image.height() * 0.75),
+                Qt.IgnoreAspectRatio,
+                Qt.SmoothTransformation,
+            )
         buffer = QBuffer()
         buffer.open(QIODevice.WriteOnly)
         image.save(buffer, "PNG")
@@ -48,16 +53,35 @@ def image_png(image):
 
 
 def source_from_mime(mime, kind, origin, empty):
-    # Huge HTML (a whole page) takes long to convert and exceeds the text limit anyway; the plain text gives the clear size error.
+    # Huge HTML (a whole page) takes long to convert and exceeds the text limit anyway;
+    # the plain text gives the clear size error.
     if mime is not None and mime.hasHtml() and len(mime.html()) <= 1_000_000:
         text = markdown_from_html(mime.html())
         if text.strip():
-            return {"kind": kind, "format": "markdown", "text": text, "image": None, "origin": origin}
+            return {
+                "kind": kind,
+                "format": "markdown",
+                "text": text,
+                "image": None,
+                "origin": origin,
+            }
     # Qt 6 hasText() is also true for file URLs alone.
     if mime is not None and mime.hasFormat("text/plain") and mime.text().strip():
-        return {"kind": kind, "format": "plain", "text": mime.text(), "image": None, "origin": origin}
+        return {
+            "kind": kind,
+            "format": "plain",
+            "text": mime.text(),
+            "image": None,
+            "origin": origin,
+        }
     if mime is not None and mime.hasImage():
-        return {"kind": kind, "format": "image", "text": "", "image": image_png(QImage(mime.imageData())), "origin": origin}
+        return {
+            "kind": kind,
+            "format": "image",
+            "text": "",
+            "image": image_png(QImage(mime.imageData())),
+            "origin": origin,
+        }
     raise RuntimeError(empty)
 
 

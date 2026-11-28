@@ -1,3 +1,4 @@
+import contextlib
 import copy
 import json
 import math
@@ -42,17 +43,69 @@ from .translation import Translator
 from .winapi import Hotkeys, foreground, parse_key, same_target, user32, window_at_cursor
 from .windows_text import WindowsText
 
-LABELS = {"english": "Fix EN", "english_formal": "Formal", "english_social": "Social", "reader": "Explain",
-          "translate_selection": "Selection", "translate_region": "Region", "translate_clipboard": "Clipboard",
-          "explain_selection": "Selection", "explain_region": "Region", "explain_clipboard": "Clipboard",
-          "macros": "Macros", "application": "Application", "system": "System", "history": "History", "settings": "Open config", "restart": "Restart app", "jamat_new": "New session", "jamat_remarkable": "Read reMarkable"}
+LABELS = {
+    "english": "Fix EN",
+    "english_formal": "Formal",
+    "english_social": "Social",
+    "reader": "Explain",
+    "translate_selection": "Selection",
+    "translate_region": "Region",
+    "translate_clipboard": "Clipboard",
+    "explain_selection": "Selection",
+    "explain_region": "Region",
+    "explain_clipboard": "Clipboard",
+    "macros": "Macros",
+    "application": "Application",
+    "system": "System",
+    "history": "History",
+    "settings": "Open config",
+    "restart": "Restart app",
+    "jamat_new": "New session",
+    "jamat_remarkable": "Read reMarkable",
+}
 TITLES = {"english_formal": "Fix EN · Formal", "english_social": "Fix EN · Social"}
-ICONS = {"english": "Aa", "english_formal": "Aa", "english_social": "hi", "translate": "⇄", "translate_selection": "¶", "translate_region": "⬚", "translate_clipboard": "⎘",
-         "reader": "?", "explain": "?", "explain_selection": "¶", "explain_region": "⬚", "explain_clipboard": "⎘",
-         "macros": "⌘", "application": "▦", "system": "⚙", "history": "↶", "settings": "⚙", "restart": "↻", "jamat_new": "+", "jamat_remarkable": "▤"}
+ICONS = {
+    "english": "Aa",
+    "english_formal": "Aa",
+    "english_social": "hi",
+    "translate": "⇄",
+    "translate_selection": "¶",
+    "translate_region": "⬚",
+    "translate_clipboard": "⎘",
+    "reader": "?",
+    "explain": "?",
+    "explain_selection": "¶",
+    "explain_region": "⬚",
+    "explain_clipboard": "⎘",
+    "macros": "⌘",
+    "application": "▦",
+    "system": "⚙",
+    "history": "↶",
+    "settings": "⚙",
+    "restart": "↻",
+    "jamat_new": "+",
+    "jamat_remarkable": "▤",
+}
 VIA = {"app": ("Current app", "✎"), "uia": ("UIA plain text", "¶"), "clipboard": ("Clipboard", "⎘")}
-CATALOG = ["english", "english_formal", "english_social", "native", "reader", "translate", "explain", *TRANSLATIONS, *EXPLANATIONS, "macros",
-           "application", "system", "history", "settings", "restart", "jamat_new", "jamat_remarkable"]
+CATALOG = [
+    "english",
+    "english_formal",
+    "english_social",
+    "native",
+    "reader",
+    "translate",
+    "explain",
+    *TRANSLATIONS,
+    *EXPLANATIONS,
+    "macros",
+    "application",
+    "system",
+    "history",
+    "settings",
+    "restart",
+    "jamat_new",
+    "jamat_remarkable",
+]
 
 
 def names(action, value):
@@ -69,7 +122,11 @@ def names(action, value):
     if action in TRANSLATIONS + EXPLANATIONS:
         operation, kind = action.split("_", 1)
         return LABELS[action], f"{names(operation, value)[1]} · {SOURCES[kind]}", ICONS[action]
-    return LABELS.get(action, action), TITLES.get(action, LABELS.get(action, action)), ICONS.get(action, "›")
+    return (
+        LABELS.get(action, action),
+        TITLES.get(action, LABELS.get(action, action)),
+        ICONS.get(action, "›"),
+    )
 
 
 class Controller(QObject):
@@ -117,12 +174,20 @@ class Controller(QObject):
         self.history.prune(self.config.value["historyDays"])
         self.windows = WindowsText()
         self.browser = BrowserBridge()
-        self.engine = Engine(self.config, self.history, self.windows, self.browser, self.notification.emit)
+        self.engine = Engine(
+            self.config, self.history, self.windows, self.browser, self.notification.emit
+        )
         self.translator = Translator(self.config, self.history, self.engine.read_selection)
         self.translator.ended.connect(self.refresh)
         self.hotkeys = Hotkeys(self.hotkey)
         app.installNativeEventFilter(self.hotkeys)
-        self._status, self._busy, self._target, self._limit, self._profile = "Ready", False, {}, "", None
+        self._status, self._busy, self._target, self._limit, self._profile = (
+            "Ready",
+            False,
+            {},
+            "",
+            None,
+        )
         self._menu, self._children, self._variants, self._history = [], [], [], []
         self._child = -1
         self._folder_path = []
@@ -151,19 +216,19 @@ class Controller(QObject):
     def waitingForEditor(self):
         return self.engine.waiting_for_editor
 
-    @Property('QVariantMap', notify=changed)
+    @Property("QVariantMap", notify=changed)
     def settings(self):
         return self.config.value
 
-    @Property('QVariantList', notify=changed)
+    @Property("QVariantList", notify=changed)
     def menu(self):
         return self._menu
 
-    @Property('QVariantList', notify=changed)
+    @Property("QVariantList", notify=changed)
     def children(self):
         return self._children
 
-    @Property('QVariantList', notify=changed)
+    @Property("QVariantList", notify=changed)
     def variants(self):
         return self._variants
 
@@ -171,7 +236,7 @@ class Controller(QObject):
     def canGoBack(self):
         return bool(self._folder_path)
 
-    @Property('QVariantList', notify=changed)
+    @Property("QVariantList", notify=changed)
     def historyEntries(self):
         return self._history
 
@@ -179,9 +244,12 @@ class Controller(QObject):
     def context(self):
         return self._profile["name"] if self._profile else self._target.get("process", "Desktop")
 
-    @Property('QVariantList', constant=True)
+    @Property("QVariantList", constant=True)
     def languages(self):
-        return [{"code": code, "name": f"{name} ({short})"} for code, (short, name, _) in LANGUAGES.items()]
+        return [
+            {"code": code, "name": f"{name} ({short})"}
+            for code, (short, name, _) in LANGUAGES.items()
+        ]
 
     @Property(str, constant=True)
     def dataPath(self):
@@ -190,21 +258,43 @@ class Controller(QObject):
     @Property(str, constant=True)
     def version(self):
         from . import __version__
+
         return __version__
 
     def refresh(self):
-        self._history = [{k: v for k, v in x.items() if k not in ("snapshot", "after")} for x in self.history.entries()]
+        self._history = [
+            {k: v for k, v in x.items() if k not in ("snapshot", "after")}
+            for x in self.history.entries()
+        ]
         import html
+
         for entry in self._history:
-            entry["displayOriginal"] = html.unescape(re.sub(r"</?t\d+>|<o\d+/>", "", entry.get("original", "")))
-            entry["displayResult"] = html.unescape(re.sub(r"</?t\d+>|<o\d+/>", "", entry.get("result", ""))) + "".join(
-                f"\n\nQ: {x['question']}\nA: {x['answer']}" for x in entry.get("conversation", []))
-            entry["displayAction"] = names(entry["action"] + ("@" + entry["via"] if entry.get("via") in VIA else ""), self.config.value)[1] \
-                if entry["action"] in CATALOG else entry["action"]
+            entry["displayOriginal"] = html.unescape(
+                re.sub(r"</?t\d+>|<o\d+/>", "", entry.get("original", ""))
+            )
+            entry["displayResult"] = html.unescape(
+                re.sub(r"</?t\d+>|<o\d+/>", "", entry.get("result", ""))
+            ) + "".join(
+                f"\n\nQ: {x['question']}\nA: {x['answer']}" for x in entry.get("conversation", [])
+            )
+            entry["displayAction"] = (
+                names(
+                    entry["action"] + ("@" + entry["via"] if entry.get("via") in VIA else ""),
+                    self.config.value,
+                )[1]
+                if entry["action"] in CATALOG
+                else entry["action"]
+            )
         self._menu = []
         for index, action in enumerate(self.config.value["slots"]):
             item = self.action_item(action)
-            item.update({key: value for key, value in self.config.value["slotAppearance"][index].items() if value})
+            item.update(
+                {
+                    key: value
+                    for key, value in self.config.value["slotAppearance"][index].items()
+                    if value
+                }
+            )
             item.update(ring_geometry()[index])
             self._menu.append(item)
         self.changed.emit()
@@ -214,7 +304,9 @@ class Controller(QObject):
         value = self.config.value if live else value
         name, title, icon = names(action, value)
         if action.startswith("macro:"):
-            name = title = next((x["name"] for x in value["macros"] if "macro:" + x["id"] == action), "Macro")
+            name = title = next(
+                (x["name"] for x in value["macros"] if "macro:" + x["id"] == action), "Macro"
+            )
             icon = "⌘"
         if action.startswith("folder:"):
             folder = next((x for x in value["folders"] if "folder:" + x["id"] == action), {})
@@ -226,15 +318,34 @@ class Controller(QObject):
         name = appearance.get("name") or name
         icon = appearance.get("icon") or icon
         group = action in GROUPS or action.startswith("folder:")
-        enabled = bool(action) and action != "jamat_remarkable" and (action != "application" or self._profile is not None) \
+        enabled = (
+            bool(action)
+            and action != "jamat_remarkable"
+            and (action != "application" or self._profile is not None)
             and (group or not live or self.available(action))
-        return {"id": action, "name": name, "title": title, "icon": icon, "enabled": enabled, "group": group}
+        )
+        return {
+            "id": action,
+            "name": name,
+            "title": title,
+            "icon": icon,
+            "enabled": enabled,
+            "group": group,
+        }
 
     def available(self, action):
         if self._limit == "":
             return True
         elif self._limit == "own":
-            return action in ("translate_region", "translate_clipboard", "explain_region", "explain_clipboard", "settings", "history", "restart") or action.endswith("@clipboard")
+            return action in (
+                "translate_region",
+                "translate_clipboard",
+                "explain_region",
+                "explain_clipboard",
+                "settings",
+                "history",
+                "restart",
+            ) or action.endswith("@clipboard")
         elif self._limit == "busy":
             return action in TRANSLATIONS + EXPLANATIONS + ("settings", "history")
         else:
@@ -257,7 +368,9 @@ class Controller(QObject):
         elif action == "system":
             return ["settings", "history", "restart"]
         elif action.startswith("folder:"):
-            return next((x["actions"] for x in value["folders"] if "folder:" + x["id"] == action), [])
+            return next(
+                (x["actions"] for x in value["folders"] if "folder:" + x["id"] == action), []
+            )
         else:
             return []
 
@@ -287,7 +400,9 @@ class Controller(QObject):
             raise ValueError("An action shortcut conflicts with menu or stop")
         for macro in value["macros"]:
             for step in macro["steps"]:
-                if step["type"] == "keys" and parse_key(step["value"]) in {parse_key(x) for x in keys}:
+                if step["type"] == "keys" and parse_key(step["value"]) in {
+                    parse_key(x) for x in keys
+                }:
                     raise ValueError("A macro cannot send an assistant activation shortcut")
         self.hotkeys.configure(keys)
 
@@ -312,6 +427,7 @@ class Controller(QObject):
         self._busy = True
         self.engine.cancel.clear()
         self.changed.emit()
+
         def run():
             error = ""
             try:
@@ -319,6 +435,7 @@ class Controller(QObject):
             except Exception as caught:
                 error = str(caught) or type(caught).__name__
             self.finished.emit(error)
+
         self.thread = threading.Thread(target=run, daemon=True)
         self.thread.start()
 
@@ -335,7 +452,18 @@ class Controller(QObject):
             self._target = foreground()
             own = self._target["pid"] == os.getpid()
             self._limit = "own" if own else "busy" if self._busy else ""
-            self._profile = None if own else next((x for x in self.config.value["profiles"] if x["process"].lower() == self._target["process"].lower()), None)
+            self._profile = (
+                None
+                if own
+                else next(
+                    (
+                        x
+                        for x in self.config.value["profiles"]
+                        if x["process"].lower() == self._target["process"].lower()
+                    ),
+                    None,
+                )
+            )
             if self._pending_restore and not own:
                 job = self._pending_restore
                 self._pending_restore = ""
@@ -346,18 +474,38 @@ class Controller(QObject):
                 self._armed = ""
                 QTimer.singleShot(180, lambda: self.execute(action))
                 return
-            self._children, self._variants, self._child, self._parent, self._folder_path = [], [], -1, -1, []
+            self._children, self._variants, self._child, self._parent, self._folder_path = (
+                [],
+                [],
+                -1,
+                -1,
+                [],
+            )
             self.refresh()
             if parse_key(key) == parse_key(self.config.value["hotkey"]):
                 self.requestMenu.emit()
             else:
-                candidates = [x for x in self.config.value["bindings"] if parse_key(x["key"]) == parse_key(key)]
-                selected = next((x for x in candidates if self._profile and x.get("profile") == self._profile["id"]), None)
+                candidates = [
+                    x
+                    for x in self.config.value["bindings"]
+                    if parse_key(x["key"]) == parse_key(key)
+                ]
+                selected = next(
+                    (
+                        x
+                        for x in candidates
+                        if self._profile and x.get("profile") == self._profile["id"]
+                    ),
+                    None,
+                )
                 selected = selected or next((x for x in candidates if not x.get("profile")), None)
                 if selected and self.available(selected["action"]):
                     QTimer.singleShot(180, lambda: self.execute(selected["action"]))
                 elif selected:
-                    self.set_status("This shortcut is not available while " + ("an assistant window is active" if own else "another action runs"))
+                    self.set_status(
+                        "This shortcut is not available while "
+                        + ("an assistant window is active" if own else "another action runs")
+                    )
         except Exception as error:
             self.set_status(str(error))
 
@@ -378,12 +526,30 @@ class Controller(QObject):
             width = min(108, max(64, len(actions) * 28))
             inner, outer = RING_RADII[1:3]
             label_radius = (inner + outer) / 2
-            label_width = min(52, 2 * label_radius * math.sin(math.radians(width / len(actions) / 2)) - 16)
+            label_width = min(
+                52, 2 * label_radius * math.sin(math.radians(width / len(actions) / 2)) - 16
+            )
             for i, child in enumerate(actions):
-                start, end = angle - width / 2 + width * i / len(actions), angle - width / 2 + width * (i + 1) / len(actions)
+                start, end = (
+                    angle - width / 2 + width * i / len(actions),
+                    angle - width / 2 + width * (i + 1) / len(actions),
+                )
                 x, y = point(cx, cy, label_radius, (start + end) / 2)
-                self._children.append({**self.action_item(child), "path": sector(cx, cy, inner, outer, start, end), "x": x, "y": y,
-                                       "cx": cx, "cy": cy, "start": start, "end": end, "inner": inner, "outer": outer, "labelWidth": label_width})
+                self._children.append(
+                    {
+                        **self.action_item(child),
+                        "path": sector(cx, cy, inner, outer, start, end),
+                        "x": x,
+                        "y": y,
+                        "cx": cx,
+                        "cy": cy,
+                        "start": start,
+                        "end": end,
+                        "inner": inner,
+                        "outer": outer,
+                        "labelWidth": label_width,
+                    }
+                )
         self.changed.emit()
 
     @Slot(int)
@@ -395,15 +561,36 @@ class Controller(QObject):
         actions = self.variant_actions(child["id"])
         self._variants = []
         if actions:
-            middle, width = (child["start"] + child["end"]) / 2, max(child["end"] - child["start"], 56)
+            middle, width = (
+                (child["start"] + child["end"]) / 2,
+                max(child["end"] - child["start"], 56),
+            )
             inner, outer = RING_RADII[2:4]
             label_radius = (inner + outer) / 2
-            label_width = min(60, 2 * label_radius * math.sin(math.radians(width / len(actions) / 2)) - 14)
+            label_width = min(
+                60, 2 * label_radius * math.sin(math.radians(width / len(actions) / 2)) - 14
+            )
             for i, variant in enumerate(actions):
-                start, end = middle - width / 2 + width * i / len(actions), middle - width / 2 + width * (i + 1) / len(actions)
+                start, end = (
+                    middle - width / 2 + width * i / len(actions),
+                    middle - width / 2 + width * (i + 1) / len(actions),
+                )
                 x, y = point(300, 300, label_radius, (start + end) / 2)
-                self._variants.append({**self.action_item(variant), "path": sector(300, 300, inner, outer, start, end), "x": x, "y": y,
-                                       "cx": 300, "cy": 300, "start": start, "end": end, "inner": inner, "outer": outer, "labelWidth": label_width})
+                self._variants.append(
+                    {
+                        **self.action_item(variant),
+                        "path": sector(300, 300, inner, outer, start, end),
+                        "x": x,
+                        "y": y,
+                        "cx": 300,
+                        "cy": 300,
+                        "start": start,
+                        "end": end,
+                        "inner": inner,
+                        "outer": outer,
+                        "labelWidth": label_width,
+                    }
+                )
         self.changed.emit()
 
     @Slot(int)
@@ -417,7 +604,9 @@ class Controller(QObject):
     def backFolder(self):
         if self._folder_path:
             self._folder_path.pop()
-            self.render_children(self._folder_path[-1] if self._folder_path else self._menu[self._parent]["id"])
+            self.render_children(
+                self._folder_path[-1] if self._folder_path else self._menu[self._parent]["id"]
+            )
 
     @Slot(bool)
     def ringVisible(self, visible):
@@ -471,7 +660,9 @@ class Controller(QObject):
     @Slot(str)
     def restore(self, job):
         self._pending_restore = job
-        self.set_status("Restore armed. Focus the original field, then press " + self.config.value["hotkey"])
+        self.set_status(
+            "Restore armed. Focus the original field, then press " + self.config.value["hotkey"]
+        )
 
     @Slot(str, bool)
     def copyHistory(self, job, original):
@@ -480,6 +671,7 @@ class Controller(QObject):
         if entry.get("snapshot", {}).get("rich"):
             text = re.sub(r"</?t\d+>|<o\d+/>", "", text)
             import html
+
             text = html.unescape(text)
         QGuiApplication.clipboard().setText(text)
         self.set_status("Copied as plain text")
@@ -515,29 +707,50 @@ class Controller(QObject):
             return False
 
     def set_autostart(self, enabled):
-        with winreg.CreateKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Run") as key:
+        with winreg.CreateKey(
+            winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Run"
+        ) as key:
             if enabled:
-                args = [sys.executable] if getattr(sys, "frozen", False) else [str(Path(sys.executable).with_name("pythonw.exe")), "-m", "desktop_ai_assistant"]
-                winreg.SetValueEx(key, "DesktopAiAssistant", 0, winreg.REG_SZ, subprocess.list2cmdline(args))
+                args = (
+                    [sys.executable]
+                    if getattr(sys, "frozen", False)
+                    else [
+                        str(Path(sys.executable).with_name("pythonw.exe")),
+                        "-m",
+                        "desktop_ai_assistant",
+                    ]
+                )
+                winreg.SetValueEx(
+                    key, "DesktopAiAssistant", 0, winreg.REG_SZ, subprocess.list2cmdline(args)
+                )
             else:
-                try:
+                with contextlib.suppress(FileNotFoundError):
                     winreg.DeleteValue(key, "DesktopAiAssistant")
-                except FileNotFoundError:
-                    pass
 
     @Slot()
     def exportSettings(self):
-        path, _ = QFileDialog.getSaveFileName(None, "Export settings (includes macro snippets)", "desktop-ai-settings.json", "JSON (*.json)")
+        path, _ = QFileDialog.getSaveFileName(
+            None,
+            "Export settings (includes macro snippets)",
+            "desktop-ai-settings.json",
+            "JSON (*.json)",
+        )
         if path:
-            Path(path).write_text(json.dumps(self.config.value, ensure_ascii=False, indent=2), "utf-8")
+            Path(path).write_text(
+                json.dumps(self.config.value, ensure_ascii=False, indent=2), "utf-8"
+            )
 
     @Slot(result=str)
     def importSettings(self):
-        path, _ = QFileDialog.getOpenFileName(None, "Preview imported settings", "", "JSON (*.json)")
+        path, _ = QFileDialog.getOpenFileName(
+            None, "Preview imported settings", "", "JSON (*.json)"
+        )
         if path:
             try:
                 value = validate(json.loads(Path(path).read_text("utf-8")))
-                self.set_status("Import preview loaded. Check paths and macros, then Save to replace settings.")
+                self.set_status(
+                    "Import preview loaded. Check paths and macros, then Save to replace settings."
+                )
                 return json.dumps(value, ensure_ascii=False)
             except Exception as error:
                 self.set_status(str(error))
@@ -547,7 +760,7 @@ class Controller(QObject):
     def defaults(self):
         return json.dumps(DEFAULT)
 
-    @Slot(str, result='QVariantList')
+    @Slot(str, result="QVariantList")
     def previewMenu(self, text):
         value = json.loads(text)
         result = []
@@ -556,24 +769,28 @@ class Controller(QObject):
             for key, entry in value.get("appearance", {}).get(action, {}).items():
                 if entry:
                     item[key] = entry
-            item.update({key: entry for key, entry in value["slotAppearance"][index].items() if entry})
+            item.update(
+                {key: entry for key, entry in value["slotAppearance"][index].items() if entry}
+            )
             result.append(item)
         return result
 
-    @Slot(str, str, result='QVariantMap')
+    @Slot(str, str, result="QVariantMap")
     def previewAction(self, action, text):
         return self.action_item(action, json.loads(text))
 
-    @Slot(str, str, result='QVariantList')
+    @Slot(str, str, result="QVariantList")
     def previewChildren(self, action, text):
         value = json.loads(text)
         return [self.action_item(child, value) for child in self.group_actions(action, value)]
 
-    @Slot(str, result='QVariantList')
+    @Slot(str, result="QVariantList")
     def previewCatalog(self, text):
         value = json.loads(text)
         return [{"id": "", "name": "Empty", "group": False, "edit": False}] + [
-            {"id": a, "name": names(a, value)[1], "group": a in GROUPS, "edit": a in EDITS} for a in CATALOG]
+            {"id": a, "name": names(a, value)[1], "group": a in GROUPS, "edit": a in EDITS}
+            for a in CATALOG
+        ]
 
     @Slot(bool)
     def captureShortcut(self, active):
@@ -586,11 +803,14 @@ class Controller(QObject):
                 self.set_status(str(error))
 
     def _sign_in_process(self, args, env):
-        process = subprocess.Popen(args, cwd=data_dir(), env=env, creationflags=subprocess.CREATE_NEW_CONSOLE)
+        process = subprocess.Popen(
+            args, cwd=data_dir(), env=env, creationflags=subprocess.CREATE_NEW_CONSOLE
+        )
         self.notification.emit("Complete sign-in in the authentication window")
         while process.poll() is None:
             if self.engine.cancel.wait(0.2):
                 from .providers import terminate
+
                 terminate(process)
                 return
         if process.returncode:
@@ -606,10 +826,13 @@ class Controller(QObject):
                 env = provider_env("codex")
             elif provider == "claude":
                 args += ["auth", "login"]
-                env = claude_account_env(None, isolate_default=bool(self.config.value.get("claudeAccounts")))
+                env = claude_account_env(
+                    None, isolate_default=bool(self.config.value.get("claudeAccounts"))
+                )
             else:
                 raise ValueError("Unknown provider")
             self._sign_in_process(args, env)
+
         self.work(sign_in)
 
     @Slot(str, str)
@@ -630,6 +853,7 @@ class Controller(QObject):
             env = claude_account_env({"id": account_id, "configDir": trimmed}, create=True)
             self._sign_in_process(args, env)
             clear_claude_cooldowns()
+
         self.work(sign_in)
 
     @Slot()
@@ -642,23 +866,49 @@ class Controller(QObject):
             for provider in ("claude", "codex"):
                 try:
                     args = command(provider)
-                    version = run_process(args + ["--version"], self.engine.cancel, timeout=10).strip()
+                    version = run_process(
+                        args + ["--version"], self.engine.cancel, timeout=10
+                    ).strip()
                     if provider == "claude" and claude_accounts:
-                        def auth_state(env):
+
+                        def auth_state(env, cmd=args):
                             try:
-                                run_process(args + ["auth", "status"], self.engine.cancel, env=env, timeout=10)
+                                run_process(
+                                    cmd + ["auth", "status"],
+                                    self.engine.cancel,
+                                    env=env,
+                                    timeout=10,
+                                )
                                 return "signed in"
                             except RuntimeError:
                                 return "sign-in required"
+
                         default_mark = ", primary" if not broker_set and not active_claude else ""
-                        facts.append(f"{version} (Default{default_mark}): {auth_state(claude_account_env(None, isolate_default=True))}")
+                        default_env = claude_account_env(None, isolate_default=True)
+                        facts.append(
+                            f"{version} (Default{default_mark}): {auth_state(default_env)}"
+                        )
                         for account in claude_accounts:
-                            mark = ", primary" if not broker_set and active_claude == account["id"] else ""
-                            facts.append(f"Claude · {account['name']}{mark}: {auth_state(claude_account_env(account, create=False))}")
+                            mark = (
+                                ", primary"
+                                if not broker_set and active_claude == account["id"]
+                                else ""
+                            )
+                            account_env = claude_account_env(account, create=False)
+                            facts.append(
+                                f"Claude · {account['name']}{mark}: {auth_state(account_env)}"
+                            )
                     else:
-                        auth_args = ["auth", "status"] if provider == "claude" else ["login", "status"]
+                        auth_args = (
+                            ["auth", "status"] if provider == "claude" else ["login", "status"]
+                        )
                         try:
-                            run_process(args + auth_args, self.engine.cancel, env=provider_env(provider), timeout=10)
+                            run_process(
+                                args + auth_args,
+                                self.engine.cancel,
+                                env=provider_env(provider),
+                                timeout=10,
+                            )
                             auth = "signed in"
                         except RuntimeError:
                             auth = "sign-in required"
@@ -666,14 +916,25 @@ class Controller(QObject):
                 except Exception as error:
                     facts.append(f"{provider}: {error}")
             if broker_set:
-                value, cause = account_broker.ask(self.config.value["accountBroker"], "AiAssistant", "interactive", self.engine.cancel)
-                facts.append(f"Account broker: {value['account']['label']}" if value else f"Account broker: no answer ({cause})")
+                value, cause = account_broker.ask(
+                    self.config.value["accountBroker"],
+                    "AiAssistant",
+                    "interactive",
+                    self.engine.cancel,
+                )
+                facts.append(
+                    f"Account broker: {value['account']['label']}"
+                    if value
+                    else f"Account broker: no answer ({cause})"
+                )
             self.notification.emit("\n".join(facts))
+
         self.work(inspect)
 
     @Property(str, constant=True)
     def extensionPath(self):
         from .browser_setup import extension_directory
+
         return str(extension_directory())
 
     @Property(str, notify=changed)
@@ -683,9 +944,12 @@ class Controller(QObject):
     @Slot()
     def setupBrowser(self):
         from .browser_setup import register_browser
+
         try:
             register_browser()
-            self._browser_status = "Desktop connection prepared automatically. Enable your site in the extension."
+            self._browser_status = (
+                "Desktop connection prepared automatically. Enable your site in the extension."
+            )
         except (OSError, ValueError, KeyError, RuntimeError) as error:
             self._browser_status = str(error)
         self.changed.emit()
@@ -712,7 +976,8 @@ class Controller(QObject):
         if user32.GetAsyncKeyState(27) & 0x8000:
             self.hideMenu.emit()
         clicks = self.windows.input_monitor.clicks.value
-        # A click outside the ring shapes never reaches the ring window, so the input monitor reports it.
+        # A click outside the ring shapes never reaches the ring window, so the input monitor
+        # reports it.
         if self._ring_visible and clicks != self._ring_clicks:
             self._ring_clicks = clicks
             if window_at_cursor() != self.ring_window:

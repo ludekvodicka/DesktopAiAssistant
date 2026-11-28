@@ -37,35 +37,38 @@ def mouse(buttons=0, extra=0):
     return raw
 
 
-@pytest.mark.parametrize("raw,expected", [
-    pytest.param(keyboard(extra=INPUT_MARKER), (0, 0), id="marked-key"),
-    pytest.param(keyboard(flags=1, extra=INPUT_MARKER), (0, 0), id="marked-key-up"),
-    pytest.param(keyboard(), (1, 0), id="key-down"),
-    pytest.param(keyboard(extra=7), (1, 0), id="other-synthetic-key"),
-    pytest.param(keyboard(flags=1, message=0x0101), (0, 0), id="key-up"),
-    pytest.param(keyboard(message=0x0104), (1, 0), id="system-key-down"),
-    pytest.param(keyboard(flags=1, message=0x0105), (0, 0), id="system-key-up"),
-    pytest.param(keyboard(flags=2), (1, 0), id="extended-key-down"),
-    pytest.param(keyboard(flags=3), (0, 0), id="extended-key-up"),
-    pytest.param(keyboard(message=0xFFFF), (1, 0), id="unusual-key-message"),
-    pytest.param(mouse(), (0, 0), id="movement"),
-    pytest.param(mouse(0x0002), (0, 0), id="left-up"),
-    pytest.param(mouse(0x0008 | 0x0020 | 0x0080 | 0x0200), (0, 0), id="other-button-ups"),
-    pytest.param(mouse(0x0001), (1, 1), id="left-down"),
-    pytest.param(mouse(0x0004), (1, 1), id="right-down"),
-    pytest.param(mouse(0x0010), (1, 1), id="middle-down"),
-    pytest.param(mouse(0x0040), (1, 1), id="x1-down"),
-    pytest.param(mouse(0x0100), (1, 1), id="x2-down"),
-    pytest.param(mouse(0x0001 | 0x0004), (2, 2), id="two-buttons"),
-    pytest.param(mouse(0x0001 | 0x0004 | 0x0010 | 0x0040 | 0x0100), (5, 5), id="all-buttons"),
-    pytest.param(mouse(0x0001, extra=INPUT_MARKER), (1, 1), id="marked-mouse-button"),
-    pytest.param(mouse(0x0400), (1, 0), id="vertical-wheel"),
-    pytest.param(mouse(0x0800), (1, 0), id="horizontal-wheel"),
-    pytest.param(mouse(0x0400 | 0x0800), (2, 0), id="both-wheels"),
-    pytest.param(mouse(0x0400 | (120 << 16)), (1, 0), id="positive-wheel-data"),
-    pytest.param(mouse(0x0800 | (0xFF88 << 16)), (1, 0), id="negative-wheel-data"),
-    pytest.param(mouse(0x0001 | 0x0002 | 0x0400 | 0x0800), (3, 1), id="mixed-transitions"),
-])
+@pytest.mark.parametrize(
+    "raw,expected",
+    [
+        pytest.param(keyboard(extra=INPUT_MARKER), (0, 0), id="marked-key"),
+        pytest.param(keyboard(flags=1, extra=INPUT_MARKER), (0, 0), id="marked-key-up"),
+        pytest.param(keyboard(), (1, 0), id="key-down"),
+        pytest.param(keyboard(extra=7), (1, 0), id="other-synthetic-key"),
+        pytest.param(keyboard(flags=1, message=0x0101), (0, 0), id="key-up"),
+        pytest.param(keyboard(message=0x0104), (1, 0), id="system-key-down"),
+        pytest.param(keyboard(flags=1, message=0x0105), (0, 0), id="system-key-up"),
+        pytest.param(keyboard(flags=2), (1, 0), id="extended-key-down"),
+        pytest.param(keyboard(flags=3), (0, 0), id="extended-key-up"),
+        pytest.param(keyboard(message=0xFFFF), (1, 0), id="unusual-key-message"),
+        pytest.param(mouse(), (0, 0), id="movement"),
+        pytest.param(mouse(0x0002), (0, 0), id="left-up"),
+        pytest.param(mouse(0x0008 | 0x0020 | 0x0080 | 0x0200), (0, 0), id="other-button-ups"),
+        pytest.param(mouse(0x0001), (1, 1), id="left-down"),
+        pytest.param(mouse(0x0004), (1, 1), id="right-down"),
+        pytest.param(mouse(0x0010), (1, 1), id="middle-down"),
+        pytest.param(mouse(0x0040), (1, 1), id="x1-down"),
+        pytest.param(mouse(0x0100), (1, 1), id="x2-down"),
+        pytest.param(mouse(0x0001 | 0x0004), (2, 2), id="two-buttons"),
+        pytest.param(mouse(0x0001 | 0x0004 | 0x0010 | 0x0040 | 0x0100), (5, 5), id="all-buttons"),
+        pytest.param(mouse(0x0001, extra=INPUT_MARKER), (1, 1), id="marked-mouse-button"),
+        pytest.param(mouse(0x0400), (1, 0), id="vertical-wheel"),
+        pytest.param(mouse(0x0800), (1, 0), id="horizontal-wheel"),
+        pytest.param(mouse(0x0400 | 0x0800), (2, 0), id="both-wheels"),
+        pytest.param(mouse(0x0400 | (120 << 16)), (1, 0), id="positive-wheel-data"),
+        pytest.param(mouse(0x0800 | (0xFF88 << 16)), (1, 0), id="negative-wheel-data"),
+        pytest.param(mouse(0x0001 | 0x0002 | 0x0400 | 0x0800), (3, 1), id="mixed-transitions"),
+    ],
+)
 def test_count_keeps_input_totals(raw, expected):
     assert count(raw) == expected
 
@@ -82,11 +85,17 @@ def test_unregistered_report_types_are_refused():
 
 def test_no_global_hook_in_the_application():
     package = Path(desktop_ai_assistant.__file__).parent
-    assert [str(path.relative_to(package)) for path in package.rglob("*.py")
-            if "SetWindowsHookEx" in path.read_text("utf-8")] == []
+    assert [
+        str(path.relative_to(package))
+        for path in package.rglob("*.py")
+        if "SetWindowsHookEx" in path.read_text("utf-8")
+    ] == []
     lock = (Path(__file__).resolve().parents[1] / "requirements.lock.txt").read_text("utf-8")
     assert {line.split("==")[0].lower() for line in lock.splitlines()} & {
-        "pynput", "keyboard", "mouse", "pyhook",
+        "pynput",
+        "keyboard",
+        "mouse",
+        "pyhook",
     } == set()
 
 
@@ -129,8 +138,9 @@ if __name__ == "__main__":
 
 
 def test_monitor_exits_within_three_seconds_of_parent_hard_kill():
-    helper = subprocess.Popen([sys.executable, "-c", HELPER], stdout=subprocess.PIPE,
-                              stderr=subprocess.STDOUT, text=True)
+    helper = subprocess.Popen(
+        [sys.executable, "-c", HELPER], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True
+    )
     output = []
     reader = threading.Thread(target=lambda: output.append(helper.stdout.readline()), daemon=True)
     child = None
@@ -145,7 +155,9 @@ def test_monitor_exits_within_three_seconds_of_parent_hard_kill():
         child.wait(3)
         helper.wait(3)
     finally:
-        descendants = psutil.Process(helper.pid).children(recursive=True) if helper.poll() is None else []
+        descendants = (
+            psutil.Process(helper.pid).children(recursive=True) if helper.poll() is None else []
+        )
         if child is not None:
             descendants.append(child)
         if helper.poll() is None:
@@ -212,13 +224,18 @@ def monitor_resources(monkeypatch):
             connection.close()
 
 
-@pytest.mark.parametrize("worker,message", [
-    pytest.param(registration_failure_worker, r"\[WinError 5\]", id="registration-error"),
-    pytest.param(eof_worker, "the monitor process ended", id="child-eof"),
-    pytest.param(crash_worker, "the monitor process ended", id="child-crash"),
-    pytest.param(silent_worker, "no answer within 10 s", id="child-timeout"),
-])
-def test_start_failure_is_explained_and_resources_are_closed(monkeypatch, monitor_resources, worker, message):
+@pytest.mark.parametrize(
+    "worker,message",
+    [
+        pytest.param(registration_failure_worker, r"\[WinError 5\]", id="registration-error"),
+        pytest.param(eof_worker, "the monitor process ended", id="child-eof"),
+        pytest.param(crash_worker, "the monitor process ended", id="child-crash"),
+        pytest.param(silent_worker, "no answer within 10 s", id="child-timeout"),
+    ],
+)
+def test_start_failure_is_explained_and_resources_are_closed(
+    monkeypatch, monitor_resources, worker, message
+):
     monkeypatch.setattr(input_monitor, "_monitor", worker)
     if worker is silent_worker:
         wait = input_monitor.wait

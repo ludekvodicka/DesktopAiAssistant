@@ -20,16 +20,30 @@ user32.GetAncestor.restype = W.HWND
 INPUT_MARKER = 0x44414941
 
 MODS = {"alt": 1, "ctrl": 2, "shift": 4, "win": 8}
-KEYS = {"space": 32, "escape": 27, "enter": 13, "tab": 9, "backspace": 8, "delete": 46,
-        "home": 36, "end": 35, "left": 37, "up": 38, "right": 39, "down": 40,
-        **{f"f{i}": 111 + i for i in range(1, 25)}}
+KEYS = {
+    "space": 32,
+    "escape": 27,
+    "enter": 13,
+    "tab": 9,
+    "backspace": 8,
+    "delete": 46,
+    "home": 36,
+    "end": 35,
+    "left": 37,
+    "up": 38,
+    "right": 39,
+    "down": 40,
+    **{f"f{i}": 111 + i for i in range(1, 25)},
+}
 
 
 def parse_key(text):
     parts = text.lower().split("+")
     if not parts or any(x not in MODS for x in parts[:-1]) or len(set(parts)) != len(parts):
         raise ValueError("Use a shortcut such as Ctrl+Alt+Space")
-    key = KEYS.get(parts[-1], ord(parts[-1].upper()) if len(parts[-1]) == 1 and parts[-1].isalnum() else 0)
+    key = KEYS.get(
+        parts[-1], ord(parts[-1].upper()) if len(parts[-1]) == 1 and parts[-1].isalnum() else 0
+    )
     if not key:
         raise ValueError("Unsupported key")
     return sum(MODS[x] for x in parts[:-1]), key
@@ -41,7 +55,13 @@ def foreground():
         raise RuntimeError("No active window")
     _, pid = win32process.GetWindowThreadProcessId(hwnd)
     process = psutil.Process(pid)
-    return {"hwnd": hwnd, "pid": pid, "started": process.create_time(), "process": process.name(), "title": win32gui.GetWindowText(hwnd)}
+    return {
+        "hwnd": hwnd,
+        "pid": pid,
+        "started": process.create_time(),
+        "process": process.name(),
+        "title": win32gui.GetWindowText(hwnd),
+    }
 
 
 def window_at_cursor():
@@ -69,14 +89,39 @@ def target_exists(target):
         return False
 
 
-TERMINAL_CLASSES = ("ConsoleWindowClass", "CASCADIA_HOSTING_WINDOW_CLASS", "mintty", "PuTTY", "VirtualConsoleClass")
+TERMINAL_CLASSES = (
+    "ConsoleWindowClass",
+    "CASCADIA_HOSTING_WINDOW_CLASS",
+    "mintty",
+    "PuTTY",
+    "VirtualConsoleClass",
+)
 
 
 def terminal(target):
     name = target["process"].lower()
-    if any(x in name for x in ("terminal", "powershell", "pwsh", "cmd.exe", "conhost", "wezterm", "putty", "mintty", "bash", "wsl", "alacritty", "conemu", "tabby", "hyper")):
+    if any(
+        x in name
+        for x in (
+            "terminal",
+            "powershell",
+            "pwsh",
+            "cmd.exe",
+            "conhost",
+            "wezterm",
+            "putty",
+            "mintty",
+            "bash",
+            "wsl",
+            "alacritty",
+            "conemu",
+            "tabby",
+            "hyper",
+        )
+    ):
         return True
-    # Ctrl+C interrupts a terminal process; the window class also catches terminals with unknown process names.
+    # Ctrl+C interrupts a terminal process; the window class also catches terminals with
+    # unknown process names.
     try:
         return win32gui.GetClassName(target.get("hwnd", 0)) in TERMINAL_CLASSES
     except win32gui.error:
@@ -84,11 +129,24 @@ def terminal(target):
 
 
 class KeyboardInput(C.Structure):
-    _fields_ = [("wVk", W.WORD), ("wScan", W.WORD), ("dwFlags", W.DWORD), ("time", W.DWORD), ("dwExtraInfo", C.c_size_t)]
+    _fields_ = [
+        ("wVk", W.WORD),
+        ("wScan", W.WORD),
+        ("dwFlags", W.DWORD),
+        ("time", W.DWORD),
+        ("dwExtraInfo", C.c_size_t),
+    ]
 
 
 class MouseInput(C.Structure):
-    _fields_ = [("dx", W.LONG), ("dy", W.LONG), ("mouseData", W.DWORD), ("dwFlags", W.DWORD), ("time", W.DWORD), ("dwExtraInfo", C.c_size_t)]
+    _fields_ = [
+        ("dx", W.LONG),
+        ("dy", W.LONG),
+        ("mouseData", W.DWORD),
+        ("dwFlags", W.DWORD),
+        ("time", W.DWORD),
+        ("dwExtraInfo", C.c_size_t),
+    ]
 
 
 class InputUnion(C.Union):
@@ -124,10 +182,17 @@ def send_keys(text, target):
         raise RuntimeError("Release modifier keys before running the action")
     keys = modifier_keys + [key]
     events = [Input(1, InputUnion(ki=KeyboardInput(vk, 0, 0, 0, INPUT_MARKER))) for vk in keys]
-    events += [Input(1, InputUnion(ki=KeyboardInput(vk, 0, 2, 0, INPUT_MARKER))) for vk in reversed(keys)]
+    events += [
+        Input(1, InputUnion(ki=KeyboardInput(vk, 0, 2, 0, INPUT_MARKER))) for vk in reversed(keys)
+    ]
     array = (Input * len(events))(*events)
     if user32.SendInput(len(array), array, C.sizeof(Input)) != len(array):
-        ups = (Input * len(keys))(*[Input(1, InputUnion(ki=KeyboardInput(vk, 0, 2, 0, INPUT_MARKER))) for vk in reversed(keys)])
+        ups = (Input * len(keys))(
+            *[
+                Input(1, InputUnion(ki=KeyboardInput(vk, 0, 2, 0, INPUT_MARKER)))
+                for vk in reversed(keys)
+            ]
+        )
         user32.SendInput(len(ups), ups, C.sizeof(Input))
         raise RuntimeError("Windows refused keyboard input")
 
@@ -150,8 +215,16 @@ class Hotkeys(QAbstractNativeEventFilter):
             for combination, name in wanted.items():
                 if combination in self.bindings:
                     continue
-                identifier = next(x for x in range(100, 2000) if x not in [v[0] for v in self.bindings.values()] + [v[0] for v in additions.values()])
-                if not user32.RegisterHotKey(None, identifier, combination[0] | 0x4000, combination[1]):
+                identifier = next(
+                    x
+                    for x in range(100, 2000)
+                    if x
+                    not in [v[0] for v in self.bindings.values()]
+                    + [v[0] for v in additions.values()]
+                )
+                if not user32.RegisterHotKey(
+                    None, identifier, combination[0] | 0x4000, combination[1]
+                ):
                     raise ValueError(f"Shortcut already in use: {name}")
                 additions[combination] = (identifier, name)
         except Exception:
@@ -161,7 +234,9 @@ class Hotkeys(QAbstractNativeEventFilter):
         for combination, (identifier, _) in self.bindings.items():
             if combination not in wanted:
                 user32.UnregisterHotKey(None, identifier)
-        self.bindings = {k: (v[0], wanted[k]) for k, v in (self.bindings | additions).items() if k in wanted}
+        self.bindings = {
+            k: (v[0], wanted[k]) for k, v in (self.bindings | additions).items() if k in wanted
+        }
 
     def nativeEventFilter(self, event_type, message):
         msg = W.MSG.from_address(int(message))
@@ -180,22 +255,25 @@ class Hotkeys(QAbstractNativeEventFilter):
 
 
 def activate(process_name, cancel, timeout=8):
+    def visit(hwnd, found):
+        if win32gui.IsWindowVisible(hwnd) and win32gui.GetWindowText(hwnd):
+            try:
+                _, pid = win32process.GetWindowThreadProcessId(hwnd)
+                if psutil.Process(pid).name().lower() == process_name.lower():
+                    found.append(hwnd)
+            except psutil.Error:
+                pass
+
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         if cancel.is_set():
             raise RuntimeError("Cancelled")
         matches = []
-        def visit(hwnd, _):
-            if win32gui.IsWindowVisible(hwnd) and win32gui.GetWindowText(hwnd):
-                try:
-                    _, pid = win32process.GetWindowThreadProcessId(hwnd)
-                    if psutil.Process(pid).name().lower() == process_name.lower():
-                        matches.append(hwnd)
-                except psutil.Error:
-                    pass
-        win32gui.EnumWindows(visit, None)
+        win32gui.EnumWindows(visit, matches)
         if len(matches) > 1:
-            raise RuntimeError("Several matching windows exist. Activate the intended window first.")
+            raise RuntimeError(
+                "Several matching windows exist. Activate the intended window first."
+            )
         if matches:
             win32gui.ShowWindow(matches[0], 9)
             win32gui.SetForegroundWindow(matches[0])

@@ -24,9 +24,18 @@ def reply_worker(connection, revision):
         connection.close()
 
 
-@pytest.mark.parametrize("operation,message", [("capture", "before text could be read"), ("apply", "may already have been inserted")])
-def test_worker_crash_is_explained_and_next_action_gets_a_fresh_worker(monkeypatch, operation, message):
-    monkeypatch.setattr(windows_text, "InputMonitor", lambda: SimpleNamespace(revision=mp.Value("q", 0), close=lambda: None))
+@pytest.mark.parametrize(
+    "operation,message",
+    [("capture", "before text could be read"), ("apply", "may already have been inserted")],
+)
+def test_worker_crash_is_explained_and_next_action_gets_a_fresh_worker(
+    monkeypatch, operation, message
+):
+    monkeypatch.setattr(
+        windows_text,
+        "InputMonitor",
+        lambda: SimpleNamespace(revision=mp.Value("q", 0), close=lambda: None),
+    )
     monkeypatch.setattr(windows_text, "_worker", crash_worker)
     adapter = windows_text.WindowsText()
     try:
@@ -42,10 +51,16 @@ def test_worker_crash_is_explained_and_next_action_gets_a_fresh_worker(monkeypat
 
 @pytest.fixture
 def adapter(monkeypatch):
-    monkeypatch.setattr(windows_text, "InputMonitor", lambda: SimpleNamespace(revision=mp.Value("q", 0), close=lambda: None))
+    monkeypatch.setattr(
+        windows_text,
+        "InputMonitor",
+        lambda: SimpleNamespace(revision=mp.Value("q", 0), close=lambda: None),
+    )
     adapter = windows_text.WindowsText()
     calls = []
-    monkeypatch.setattr(adapter, "call", lambda request: calls.append(request) or {"text": "copied"})
+    monkeypatch.setattr(
+        adapter, "call", lambda request: calls.append(request) or {"text": "copied"}
+    )
     yield adapter, calls
     adapter.close()
 
@@ -67,7 +82,9 @@ def test_copy_selection_waits_for_modifiers_outside_the_worker(adapter, monkeypa
     assert 1.4 < time.monotonic() - started < 2
     assert calls == []
     released = time.monotonic() + 0.2
-    monkeypatch.setattr(winapi.user32, "GetAsyncKeyState", lambda vk: -32768 if time.monotonic() < released else 0)
+    monkeypatch.setattr(
+        winapi.user32, "GetAsyncKeyState", lambda vk: -32768 if time.monotonic() < released else 0
+    )
     assert adapter.copy_selection({"process": "notepad.exe"}) == {"text": "copied"}
     assert calls == [{"op": "copy", "target": {"process": "notepad.exe"}, "plain": False}]
 
@@ -79,8 +96,11 @@ def test_paste_refuses_a_terminal_without_starting_the_worker(adapter):
     assert calls == [] and adapter.process is None
 
 
-@pytest.mark.skipif(os.environ.get("DESKTOP_AI_LIVE_TESTS") != "1" or not os.path.exists(r"C:\Program Files\Notepad++\notepad++.exe"),
-                    reason="needs DESKTOP_AI_LIVE_TESTS=1 and Notepad++")
+@pytest.mark.skipif(
+    os.environ.get("DESKTOP_AI_LIVE_TESTS") != "1"
+    or not os.path.exists(r"C:\Program Files\Notepad++\notepad++.exe"),
+    reason="needs DESKTOP_AI_LIVE_TESTS=1 and Notepad++",
+)
 def test_scintilla_reads_and_replaces_the_selection_in_notepad_plus_plus(tmp_path):
     import ctypes as C
     import subprocess
@@ -89,22 +109,46 @@ def test_scintilla_reads_and_replaces_the_selection_in_notepad_plus_plus(tmp_pat
     import win32process
 
     from desktop_ai_assistant.scintilla import Scintilla
+
     sample = tmp_path / "sample.txt"
     sample.write_bytes("Příliš žluťoučký kůň\r\nhelo world\r\n".encode())
-    process = subprocess.Popen([r"C:\Program Files\Notepad++\notepad++.exe", "-multiInst", "-nosession", "-notabbar", str(sample)])
+    process = subprocess.Popen(
+        [
+            r"C:\Program Files\Notepad++\notepad++.exe",
+            "-multiInst",
+            "-nosession",
+            "-notabbar",
+            str(sample),
+        ]
+    )
 
     def message(hwnd, code, wparam=0, lparam=0):
         result = C.c_size_t()
-        if not C.windll.user32.SendMessageTimeoutW(hwnd, code, C.c_size_t(wparam), C.c_ssize_t(lparam), 2, 1000, C.byref(result)):
+        if not C.windll.user32.SendMessageTimeoutW(
+            hwnd, code, C.c_size_t(wparam), C.c_ssize_t(lparam), 2, 1000, C.byref(result)
+        ):
             raise RuntimeError("no response")
         return result.value
 
     def editors():
         found = []
+
         def each(hwnd, _):
-            if win32process.GetWindowThreadProcessId(hwnd)[1] == process.pid and win32gui.GetClassName(hwnd) == "Notepad++":
-                win32gui.EnumChildWindows(hwnd, lambda h, _: found.append(h) if win32gui.GetClassName(h) == "Scintilla" and win32gui.IsWindowVisible(h) else None, None)
+            if (
+                win32process.GetWindowThreadProcessId(hwnd)[1] == process.pid
+                and win32gui.GetClassName(hwnd) == "Notepad++"
+            ):
+                win32gui.EnumChildWindows(
+                    hwnd,
+                    lambda h, _: (
+                        found.append(h)
+                        if win32gui.GetClassName(h) == "Scintilla" and win32gui.IsWindowVisible(h)
+                        else None
+                    ),
+                    None,
+                )
             return True
+
         win32gui.EnumWindows(each, None)
         return found
 

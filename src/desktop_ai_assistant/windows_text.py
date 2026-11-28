@@ -1,3 +1,4 @@
+import contextlib
 import ctypes as C
 import multiprocessing as mp
 import threading
@@ -20,6 +21,7 @@ def _worker(connection, revision):
     import comtypes.client
 
     from .clipboard import Clipboard, copy_mime_data, source_from_mime
+
     comtypes.CoInitializeEx(2)
     pythoncom.OleInitialize()
     clipboard = Clipboard()
@@ -38,15 +40,19 @@ def _worker(connection, revision):
         return result.value
 
     def native_read(hwnd):
-        length = message(hwnd, 0x000e)
+        length = message(hwnd, 0x000E)
         if length > 200000:
             raise RuntimeError("This field is too large")
         buffer = C.create_unicode_buffer(length + 1)
-        message(hwnd, 0x000d, length + 1, C.addressof(buffer))
+        message(hwnd, 0x000D, length + 1, C.addressof(buffer))
         start, end = W.DWORD(), W.DWORD()
-        message(hwnd, 0x00b0, C.addressof(start), C.addressof(end))
+        message(hwnd, 0x00B0, C.addressof(start), C.addressof(end))
         encoded = buffer.value.encode("utf-16-le")
-        return buffer.value, len(encoded[:start.value * 2].decode("utf-16-le")), len(encoded[:end.value * 2].decode("utf-16-le"))
+        return (
+            buffer.value,
+            len(encoded[: start.value * 2].decode("utf-16-le")),
+            len(encoded[: end.value * 2].decode("utf-16-le")),
+        )
 
     def read(target, element=None, read_only=False, verify_only=False):
         if element is None and not same_target(target):
@@ -66,14 +72,27 @@ def _worker(connection, revision):
             finally:
                 editor.close()
             whole = start == end
-            snapshot = {"kind": "windows", "target": target, "element": list(element.GetRuntimeId()), "scintilla": hwnd,
-                        "full": full, "text": full if whole else full[start:end], "start": 0 if whole else start,
-                        "end": len(full) if whole else end, "selectionStart": start, "selectionEnd": end}
+            snapshot = {
+                "kind": "windows",
+                "target": target,
+                "element": list(element.GetRuntimeId()),
+                "scintilla": hwnd,
+                "full": full,
+                "text": full if whole else full[start:end],
+                "start": 0 if whole else start,
+                "end": len(full) if whole else end,
+                "selectionStart": start,
+                "selectionEnd": end,
+            }
             if len(full) > 200000:
                 raise RuntimeError("This field is too large")
             return snapshot, None
         classname = element.CurrentClassName.lower()
-        if hwnd and (classname == "edit" or "richedit" in classname and target["process"].lower() == "notepad.exe"):
+        if hwnd and (
+            classname == "edit"
+            or "richedit" in classname
+            and target["process"].lower() == "notepad.exe"
+        ):
             style = win32gui.GetWindowLong(hwnd, -16)
             if style & 0x0020:
                 raise TextAccessDenied("Password fields cannot be read")
@@ -81,9 +100,18 @@ def _worker(connection, revision):
                 raise RuntimeError("This field is read-only")
             full, start, end = native_read(hwnd)
             whole = start == end
-            snapshot = {"kind": "windows", "target": target, "element": list(element.GetRuntimeId()), "native": hwnd,
-                        "full": full, "text": full if whole else full[start:end], "start": 0 if whole else start,
-                        "end": len(full) if whole else end, "selectionStart": start, "selectionEnd": end}
+            snapshot = {
+                "kind": "windows",
+                "target": target,
+                "element": list(element.GetRuntimeId()),
+                "native": hwnd,
+                "full": full,
+                "text": full if whole else full[start:end],
+                "start": 0 if whole else start,
+                "end": len(full) if whole else end,
+                "selectionStart": start,
+                "selectionEnd": end,
+            }
             return snapshot, None
         return uia.read(element, target, read_only, verify_only)
 
@@ -108,7 +136,13 @@ def _worker(connection, revision):
                     if not same_target(request["target"]):
                         raise TextAccessDenied("The active window changed while reading text")
                     if reading:
-                        result = {"kind": "selection", "format": "plain", "text": result["text"], "image": None, "origin": request["target"]["process"]}
+                        result = {
+                            "kind": "selection",
+                            "format": "plain",
+                            "text": result["text"],
+                            "image": None,
+                            "origin": request["target"]["process"],
+                        }
                     else:
                         token = uuid.uuid4().hex
                         records[token] = (element, selected)
@@ -120,52 +154,90 @@ def _worker(connection, revision):
                     relaxed = request.get("allowBackground", False)
                     retained = records.get(original.get("token"))
                     if relaxed and retained is None:
-                        raise RuntimeError("The original editor reference expired. Result kept in History.")
+                        raise RuntimeError(
+                            "The original editor reference expired. Result kept in History."
+                        )
                     element = retained[0] if retained else automation.GetFocusedElement()
                     current, selected_range = read(original["target"], element, verify_only=relaxed)
-                    if relaxed and win32gui.GetWindowText(original["target"]["hwnd"]) != original["target"].get("title", ""):
-                        raise RuntimeError("The original document or conversation changed. Result kept in History.")
-                    keys = ("element", "full") if relaxed else ("element", "full", "selectionStart", "selectionEnd")
+                    if relaxed and win32gui.GetWindowText(original["target"]["hwnd"]) != original[
+                        "target"
+                    ].get("title", ""):
+                        raise RuntimeError(
+                            "The original document or conversation changed. Result kept in History."
+                        )
+                    keys = (
+                        ("element", "full")
+                        if relaxed
+                        else ("element", "full", "selectionStart", "selectionEnd")
+                    )
                     for key in keys:
                         if current[key] != original[key]:
-                            raise RuntimeError("The field or selection changed; result kept in history")
-                    if not relaxed and request.get("tick") is not None and revision.value != request["tick"]:
+                            raise RuntimeError(
+                                "The field or selection changed; result kept in history"
+                            )
+                    if (
+                        not relaxed
+                        and request.get("tick") is not None
+                        and revision.value != request["tick"]
+                    ):
                         raise RuntimeError("User input occurred; result kept in history")
                     replacement = request["text"]
-                    expected = original["full"][:original["start"]] + replacement + original["full"][original["end"]:]
+                    expected = (
+                        original["full"][: original["start"]]
+                        + replacement
+                        + original["full"][original["end"] :]
+                    )
                     if original.get("native"):
                         if native_read(original["native"])[0] != original["full"]:
                             raise RuntimeError("The original text changed; result kept in History")
-                        start = len(original["full"][:original["start"]].encode("utf-16-le")) // 2
-                        end = len(original["full"][:original["end"]].encode("utf-16-le")) // 2
-                        message(original["native"], 0x00b1, start, end)
+                        start = len(original["full"][: original["start"]].encode("utf-16-le")) // 2
+                        end = len(original["full"][: original["end"]].encode("utf-16-le")) // 2
+                        message(original["native"], 0x00B1, start, end)
                         buffer = C.create_unicode_buffer(replacement)
-                        message(original["native"], 0x00c2, 1, C.addressof(buffer))
+                        message(original["native"], 0x00C2, 1, C.addressof(buffer))
                         result, _ = read(original["target"], element)
                         if result["full"] != expected:
-                            raise RuntimeError("Write was not verified; do not repeat automatically")
-                        result.update(token=original.get("token"), background=not same_target(original["target"]))
+                            raise RuntimeError(
+                                "Write was not verified; do not repeat automatically"
+                            )
+                        result.update(
+                            token=original.get("token"),
+                            background=not same_target(original["target"]),
+                        )
                         connection.send({"ok": True, "value": result})
                         continue
                     if original.get("scintilla"):
                         editor = Scintilla(original["scintilla"], message)
                         try:
                             if editor.read()[0] != original["full"]:
-                                raise RuntimeError("The original text changed; result kept in History")
-                            editor.replace(original["full"], original["start"], original["end"], replacement)
+                                raise RuntimeError(
+                                    "The original text changed; result kept in History"
+                                )
+                            editor.replace(
+                                original["full"], original["start"], original["end"], replacement
+                            )
                         finally:
                             editor.close()
                         result, _ = read(original["target"], element)
                         if result["full"] != expected:
-                            raise RuntimeError("Write was not verified; do not repeat automatically")
-                        result.update(token=original.get("token"), background=not same_target(original["target"]))
+                            raise RuntimeError(
+                                "Write was not verified; do not repeat automatically"
+                            )
+                        result.update(
+                            token=original.get("token"),
+                            background=not same_target(original["target"]),
+                        )
                         connection.send({"ok": True, "value": result})
                         continue
-                    focused = same_target(original["target"]) and uia.focused(element, original["target"])
+                    focused = same_target(original["target"]) and uia.focused(
+                        element, original["target"]
+                    )
                     if relaxed and not focused:
                         value = None
                         try:
-                            value = element.GetCurrentPattern(10002).QueryInterface(module.IUIAutomationValuePattern)
+                            value = element.GetCurrentPattern(10002).QueryInterface(
+                                module.IUIAutomationValuePattern
+                            )
                             if value.CurrentIsReadOnly or value.CurrentValue != original["full"]:
                                 value = None
                         except (comtypes.COMError, ValueError):
@@ -177,7 +249,9 @@ def _worker(connection, revision):
                         value.SetValue(expected)
                         result, _ = read(original["target"], element, verify_only=True)
                         if result["full"] != expected:
-                            raise RuntimeError("Write was not verified; do not repeat automatically")
+                            raise RuntimeError(
+                                "Write was not verified; do not repeat automatically"
+                            )
                         result.update(token=original.get("token"), background=True)
                         connection.send({"ok": True, "value": result})
                         continue
@@ -187,16 +261,27 @@ def _worker(connection, revision):
                     if relaxed:
                         selected_range = retained[1]
                         if not original.get("insert") and not original.get("restoreWhole"):
-                            pattern = element.GetCurrentPattern(10014).QueryInterface(module.IUIAutomationTextPattern)
+                            pattern = element.GetCurrentPattern(10014).QueryInterface(
+                                module.IUIAutomationTextPattern
+                            )
                             prefix = pattern.DocumentRange.Clone()
                             prefix.MoveEndpointByRange(1, selected_range, 0)
-                            if selected_range.GetText(-1) != original["text"] or len(prefix.GetText(-1)) != original["start"]:
-                                raise RuntimeError("The original text range changed; result kept in History")
+                            if (
+                                selected_range.GetText(-1) != original["text"]
+                                or len(prefix.GetText(-1)) != original["start"]
+                            ):
+                                raise RuntimeError(
+                                    "The original text range changed; result kept in History"
+                                )
                     if original.get("insert"):
-                        pattern = element.GetCurrentPattern(10014).QueryInterface(module.IUIAutomationTextPattern)
+                        pattern = element.GetCurrentPattern(10014).QueryInterface(
+                            module.IUIAutomationTextPattern
+                        )
                         selected_range = pattern.GetSelection().GetElement(0)
                     if original.get("restoreWhole"):
-                        pattern = element.GetCurrentPattern(10014).QueryInterface(module.IUIAutomationTextPattern)
+                        pattern = element.GetCurrentPattern(10014).QueryInterface(
+                            module.IUIAutomationTextPattern
+                        )
                         selected_range = pattern.DocumentRange
                     selected_range.Select()
                     previous, sequence = clipboard.replace(replacement)
@@ -217,7 +302,9 @@ def _worker(connection, revision):
                                 break
                             time.sleep(0.04)
                         else:
-                            raise RuntimeError("Write was not verified; do not repeat automatically")
+                            raise RuntimeError(
+                                "Write was not verified; do not repeat automatically"
+                            )
                         result = current
                         result["token"] = original.get("token")
                     finally:
@@ -226,7 +313,10 @@ def _worker(connection, revision):
                                 clipboard.restore(previous, sequence)
                             except Exception:
                                 if verified:
-                                    result["clipboardWarning"] = "Text updated, but the previous clipboard could not be restored."
+                                    result["clipboardWarning"] = (
+                                        "Text updated, but the previous clipboard "
+                                        "could not be restored."
+                                    )
                 elif request["op"] == "copy":
                     target = request["target"]
                     if not same_target(target):
@@ -240,13 +330,25 @@ def _worker(connection, revision):
                         selection = copy_mime_data(clipboard.clipboard.mimeData())
                     finally:
                         clipboard.restore(saved, copied)
-                    # Converted after the restore, so a slow conversion of a large page cannot cost the user's clipboard.
+                    # Converted after the restore, so a slow conversion of a large page cannot
+                    # cost the user's clipboard.
                     if request.get("plain"):
                         if not selection.hasFormat("text/plain") or not selection.text().strip():
                             raise RuntimeError("The copied content has no text")
-                        result = {"kind": "selection", "format": "plain", "text": selection.text(), "image": None, "origin": target["process"]}
+                        result = {
+                            "kind": "selection",
+                            "format": "plain",
+                            "text": selection.text(),
+                            "image": None,
+                            "origin": target["process"],
+                        }
                     else:
-                        result = source_from_mime(selection, "selection", target["process"], "The copied content has no text")
+                        result = source_from_mime(
+                            selection,
+                            "selection",
+                            target["process"],
+                            "The copied content has no text",
+                        )
                 elif request["op"] == "paste":
                     target = request["target"]
                     if not same_target(target):
@@ -282,8 +384,15 @@ def _worker(connection, revision):
                 connection.send({"ok": True, "value": result})
             except Exception as error:
                 import traceback
+
                 traceback.print_exc()
-                connection.send({"ok": False, "error": str(error) or type(error).__name__, "denied": isinstance(error, TextAccessDenied)})
+                connection.send(
+                    {
+                        "ok": False,
+                        "error": str(error) or type(error).__name__,
+                        "denied": isinstance(error, TextAccessDenied),
+                    }
+                )
     except (EOFError, BrokenPipeError):
         pass
     finally:
@@ -316,13 +425,18 @@ class WindowsText:
             if not self.process or not self.process.is_alive():
                 self._discard_worker()
                 self.connection, child = mp.Pipe()
-                self.process = mp.Process(target=_worker, args=(child, self.input_monitor.revision), daemon=True)
+                self.process = mp.Process(
+                    target=_worker, args=(child, self.input_monitor.revision), daemon=True
+                )
                 self.process.start()
                 child.close()
             try:
                 self.connection.send(request)
                 if not self.connection.poll(6):
-                    raise TimeoutError("The editor did not respond. No automatic retry. Check the editor before trying again.")
+                    raise TimeoutError(
+                        "The editor did not respond. No automatic retry. "
+                        "Check the editor before trying again."
+                    )
                 result = self.connection.recv()
             except TimeoutError:
                 self._discard_worker()
@@ -330,9 +444,14 @@ class WindowsText:
             except (EOFError, OSError) as error:
                 self._discard_worker()
                 if request["op"] == "apply":
-                    message = "The editor helper stopped. Text may already have been inserted. Check the editor before trying again; the result is kept in History."
+                    message = (
+                        "The editor helper stopped. Text may already have been inserted. "
+                        "Check the editor before trying again; the result is kept in History."
+                    )
                 else:
-                    message = "The editor helper stopped before text could be read. Try the action again."
+                    message = (
+                        "The editor helper stopped before text could be read. Try the action again."
+                    )
                 raise RuntimeError(message) from error
             if not result["ok"]:
                 if result.get("denied"):
@@ -380,15 +499,21 @@ class WindowsText:
         return self.call({"op": "write_clipboard", "text": text})
 
     def apply(self, snapshot, text, tick=None, allow_background=False):
-        return self.call({"op": "apply", "snapshot": snapshot, "text": text, "tick": tick, "allowBackground": allow_background})
+        return self.call(
+            {
+                "op": "apply",
+                "snapshot": snapshot,
+                "text": text,
+                "tick": tick,
+                "allowBackground": allow_background,
+            }
+        )
 
     def close(self):
         with self.lock:
             if self.process and self.process.is_alive():
-                try:
+                with contextlib.suppress(EOFError, OSError):
                     self.connection.send({"op": "close"})
-                except (EOFError, OSError):
-                    pass
                 self.process.join(1)
             self._discard_worker()
             self.input_monitor.close()

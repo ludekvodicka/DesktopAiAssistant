@@ -17,7 +17,11 @@ def extension_directory():
 
 
 def extension_id(data):
-    return hashlib.sha256(data).hexdigest()[:32].translate(str.maketrans("0123456789abcdef", "abcdefghijklmnop"))
+    return (
+        hashlib.sha256(data)
+        .hexdigest()[:32]
+        .translate(str.maketrans("0123456789abcdef", "abcdefghijklmnop"))
+    )
 
 
 def unpacked_id(path):
@@ -46,19 +50,31 @@ def register_browser():
     host = folder.parent / "DesktopAiHost.exe"
     if not (folder / "manifest.json").is_file() or not host.is_file():
         raise RuntimeError("Browser integration files are missing. Run packaging/build.ps1.")
-    identity_manifest = folder / "manifest.json" if getattr(sys, "frozen", False) else Path(__file__).absolute().parents[2] / "browser-extension/manifest.json"
+    identity_manifest = (
+        folder / "manifest.json"
+        if getattr(sys, "frozen", False)
+        else Path(__file__).absolute().parents[2] / "browser-extension/manifest.json"
+    )
     legacy = data_dir() / "extension.json"
     previous = json.loads(legacy.read_text("utf-8")) if legacy.exists() else None
     manifest = data_dir() / "native-host.json"
     origins = set(allowed_origins(folder, identity_manifest, previous))
     origins.update(allowed_origins(folder, folder / "manifest.json", None))
-    value = {"name": "com.desktopai.assistant", "description": "Desktop AI Assistant", "path": str(host), "type": "stdio",
-             "allowed_origins": sorted(origins)}
+    value = {
+        "name": "com.desktopai.assistant",
+        "description": "Desktop AI Assistant",
+        "path": str(host),
+        "type": "stdio",
+        "allowed_origins": sorted(origins),
+    }
     temporary = manifest.with_suffix(".tmp")
     temporary.write_text(json.dumps(value), "utf-8")
     temporary.replace(manifest)
     for browser in (r"Google\Chrome", r"Microsoft\Edge"):
-        with winreg.CreateKey(winreg.HKEY_CURRENT_USER, "Software\\" + browser + r"\NativeMessagingHosts\com.desktopai.assistant") as key:
+        with winreg.CreateKey(
+            winreg.HKEY_CURRENT_USER,
+            "Software\\" + browser + r"\NativeMessagingHosts\com.desktopai.assistant",
+        ) as key:
             winreg.SetValueEx(key, "", 0, winreg.REG_SZ, str(manifest))
 
 

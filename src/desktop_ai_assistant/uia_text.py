@@ -42,7 +42,9 @@ class UiaText:
     def resolve(self, element, target):
         elements = self.ancestors(element, target)
         for candidate in elements:
-            if self.pattern(candidate, 10014, self.module.IUIAutomationTextPattern) or self.pattern(candidate, 10002, self.module.IUIAutomationValuePattern):
+            if self.pattern(candidate, 10014, self.module.IUIAutomationTextPattern) or self.pattern(
+                candidate, 10002, self.module.IUIAutomationValuePattern
+            ):
                 return candidate
         raise RuntimeError("This control does not expose text through Windows UI Automation")
 
@@ -59,7 +61,10 @@ class UiaText:
         pattern = self.pattern(element, 10014, self.module.IUIAutomationTextPattern)
         if not pattern:
             if not read_only or value is None:
-                raise RuntimeError("This control does not expose a text selection; use Current app for plain text editing")
+                raise RuntimeError(
+                    "This control does not expose a text selection; "
+                    "use Current app for plain text editing"
+                )
             full = value.CurrentValue
             if len(full) > MAX_TEXT:
                 raise TextAccessDenied("This text is too large")
@@ -75,14 +80,22 @@ class UiaText:
         if not read_only and not writable:
             raise RuntimeError("Editability cannot be verified for this field")
         if verify_only:
-            return {"kind": "windows", "target": target, "element": list(element.GetRuntimeId()), "full": self.text(document)}, None
+            return {
+                "kind": "windows",
+                "target": target,
+                "element": list(element.GetRuntimeId()),
+                "full": self.text(document),
+            }, None
         selection = pattern.GetSelection()
         if not selection or selection.Length == 0:
             raise RuntimeError("Select text first; this control exposes no text selection")
         if selection.Length != 1:
             raise TextAccessDenied("Multiple text selections are not supported")
         selected = selection.GetElement(0)
-        if selected.CompareEndpoints(0, document, 0) < 0 or selected.CompareEndpoints(1, document, 1) > 0:
+        if (
+            selected.CompareEndpoints(0, document, 0) < 0
+            or selected.CompareEndpoints(1, document, 1) > 0
+        ):
             raise TextAccessDenied("The selection is outside the original text control")
         whole = selected.CompareEndpoints(0, selected, 1) == 0
         if read_only:
@@ -97,10 +110,21 @@ class UiaText:
         end = start + len(part)
         if full[start:end] != part:
             raise TextAccessDenied("The text selection could not be verified")
-        return {"kind": "windows", "target": target, "element": list(element.GetRuntimeId()),
-                "full": full, "text": full if whole else part, "start": 0 if whole else start,
-                "end": len(full) if whole else end, "selectionStart": start, "selectionEnd": end}, document if whole else selected
+        return {
+            "kind": "windows",
+            "target": target,
+            "element": list(element.GetRuntimeId()),
+            "full": full,
+            "text": full if whole else part,
+            "start": 0 if whole else start,
+            "end": len(full) if whole else end,
+            "selectionStart": start,
+            "selectionEnd": end,
+        }, document if whole else selected
 
     def focused(self, element, target):
         focused = self.automation.GetFocusedElement()
-        return any(self.automation.CompareElements(element, candidate) for candidate in self.ancestors(focused, target))
+        return any(
+            self.automation.CompareElements(element, candidate)
+            for candidate in self.ancestors(focused, target)
+        )

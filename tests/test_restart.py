@@ -28,8 +28,14 @@ def test_restart_releases_instance_and_starts_new_process(tmp_path, batch):
     env = dict(os.environ, DESKTOP_AI_DATA=str(tmp_path))
     env.pop("DESKTOP_AI_RUN_LOOP", None)
     project = Path(__file__).resolve().parents[1]
-    command = ["cmd.exe", "/d", "/c", str(project / "run.bat")] if batch else [sys.executable, "-m", "desktop_ai_assistant", "--settings"]
-    process = subprocess.Popen(command, cwd=project, env=env, creationflags=subprocess.CREATE_NO_WINDOW)
+    command = (
+        ["cmd.exe", "/d", "/c", str(project / "run.bat")]
+        if batch
+        else [sys.executable, "-m", "desktop_ai_assistant", "--settings"]
+    )
+    process = subprocess.Popen(
+        command, cwd=project, env=env, creationflags=subprocess.CREATE_NO_WINDOW
+    )
     lock = QLockFile(str(tmp_path / "instance.lock"))
     pids = set()
     parent = 0
@@ -48,8 +54,20 @@ def test_restart_releases_instance_and_starts_new_process(tmp_path, batch):
 
     try:
         first = wait_pid()
-        parent = win32gui.CreateWindowEx(0, "STATIC", "Owned restart test", win32con.WS_OVERLAPPEDWINDOW | win32con.WS_VISIBLE,
-                                       50, 50, 300, 160, 0, 0, 0, None)
+        parent = win32gui.CreateWindowEx(
+            0,
+            "STATIC",
+            "Owned restart test",
+            win32con.WS_OVERLAPPEDWINDOW | win32con.WS_VISIBLE,
+            50,
+            50,
+            300,
+            160,
+            0,
+            0,
+            0,
+            None,
+        )
         own = win32api.GetCurrentThreadId()
         other, _ = win32process.GetWindowThreadProcessId(win32gui.GetForegroundWindow())
         if own != other:

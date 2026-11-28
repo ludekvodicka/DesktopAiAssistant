@@ -19,7 +19,7 @@ class Range:
         self.readonly = readonly
 
     def GetText(self, limit):
-        return self.full[self.start:self.end][:limit]
+        return self.full[self.start : self.end][:limit]
 
     def Clone(self):
         return Range(self.full, self.start, self.end, self.readonly)
@@ -46,7 +46,17 @@ class Element:
     document: Range
     selection: object
 
-    def __init__(self, parent=None, text=None, start=0, end=0, readonly=False, control=50033, hwnd=0, value=None):
+    def __init__(
+        self,
+        parent=None,
+        text=None,
+        start=0,
+        end=0,
+        readonly=False,
+        control=50033,
+        hwnd=0,
+        value=None,
+    ):
         self.parent = parent
         self.CurrentNativeWindowHandle = hwnd
         self.CurrentIsPassword = False
@@ -55,8 +65,12 @@ class Element:
         self.patterns = {}
         if text is not None:
             self.document = Range(text, readonly=readonly)
-            self.selection = SimpleNamespace(Length=1, GetElement=lambda index: Range(text, start, end, readonly))
-            self.patterns[10014] = SimpleNamespace(DocumentRange=self.document, GetSelection=lambda: self.selection)
+            self.selection = SimpleNamespace(
+                Length=1, GetElement=lambda index: Range(text, start, end, readonly)
+            )
+            self.patterns[10014] = SimpleNamespace(
+                DocumentRange=self.document, GetSelection=lambda: self.selection
+            )
         if value is not None:
             self.patterns[10002] = SimpleNamespace(CurrentValue=value, CurrentIsReadOnly=readonly)
 
@@ -72,8 +86,10 @@ class Element:
 @pytest.fixture
 def reader():
     root = Element(hwnd=123)
-    automation = SimpleNamespace(RawViewWalker=SimpleNamespace(GetParentElement=lambda element: element.parent),
-                                 CompareElements=lambda a, b: a is b)
+    automation = SimpleNamespace(
+        RawViewWalker=SimpleNamespace(GetParentElement=lambda element: element.parent),
+        CompareElements=lambda a, b: a is b,
+    )
     module = SimpleNamespace(IUIAutomationTextPattern=object(), IUIAutomationValuePattern=object())
     return UiaText(automation, module), root, {"hwnd": 123, "pid": 999, "process": "chrome.exe"}
 

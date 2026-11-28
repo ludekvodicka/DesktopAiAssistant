@@ -28,22 +28,29 @@ def tree(root: Path, files: dict[str, bytes]) -> Path:
 
 class TestZip:
     def test_one_top_folder_and_forward_slashes(self, tmp_path):
-        source = tree(tmp_path / "dist", {
-            "DesktopAiAssistant.exe": b"app", "DesktopAiHost.exe": b"host",
-            "_internal/desktop_ai_assistant/qml/Settings.qml": b"qml",
-        })
+        source = tree(
+            tmp_path / "dist",
+            {
+                "DesktopAiAssistant.exe": b"app",
+                "DesktopAiHost.exe": b"host",
+                "_internal/desktop_ai_assistant/qml/Settings.qml": b"qml",
+            },
+        )
         archive = tmp_path / "out.zip"
         longest = package_release.PackageRelease.zip(source, archive)
         with zipfile.ZipFile(archive) as package:
             names = sorted(package.namelist())
         assert names == [
-            "DesktopAiAssistant/DesktopAiAssistant.exe", "DesktopAiAssistant/DesktopAiHost.exe",
+            "DesktopAiAssistant/DesktopAiAssistant.exe",
+            "DesktopAiAssistant/DesktopAiHost.exe",
             "DesktopAiAssistant/_internal/desktop_ai_assistant/qml/Settings.qml",
         ]
         assert longest == len("_internal/desktop_ai_assistant/qml/Settings.qml")
 
     def test_svn_metadata_is_refused(self, tmp_path):
-        source = tree(tmp_path / "dist", {"DesktopAiAssistant.exe": b"app", "_internal/pkg/.svn/wc.db": b"db"})
+        source = tree(
+            tmp_path / "dist", {"DesktopAiAssistant.exe": b"app", "_internal/pkg/.svn/wc.db": b"db"}
+        )
         with pytest.raises(SystemExit, match="SVN metadata"):
             package_release.PackageRelease.zip(source, tmp_path / "out.zip")
 

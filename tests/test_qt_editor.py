@@ -58,7 +58,9 @@ def test_qt_uia_selection_whole_and_mouse_motion():
             assert after["full"] == "i think ze nevim jak to napsat"
             whole = adapter.capture(target)
             assert whole["text"] == whole["full"]
-            after = adapter.apply(whole, "I think I don't know how to write it.", adapter.input_tick())
+            after = adapter.apply(
+                whole, "I think I don't know how to write it.", adapter.input_tick()
+            )
             assert after["full"] == "I think I don't know how to write it."
         except BaseException as error:
             errors.append(error)

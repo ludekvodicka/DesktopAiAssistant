@@ -22,6 +22,7 @@ def app():
 
 def test_backup_survives_destruction_of_original_mime_data(app):
     import shiboken6
+
     source = QMimeData()
     source.setText("original text")
     source.setHtml("<b>original text</b>")
@@ -35,7 +36,10 @@ def test_backup_survives_destruction_of_original_mime_data(app):
     assert saved.text() == "original text"
     assert saved.html() == "<b>original text</b>"
     assert saved.urls() == [QUrl("https://example.com/demo")]
-    assert bytes(saved.data('application/x-qt-windows-mime;value="ExampleFormat"')) == b"\x00\x01sample"
+    assert (
+        bytes(saved.data('application/x-qt-windows-mime;value="ExampleFormat"'))
+        == b"\x00\x01sample"
+    )
     assert saved.imageData().pixelColor(1, 1) == QColor("#34ab56")
 
 
@@ -86,7 +90,9 @@ def test_wait_change_returns_the_settled_sequence(app, monkeypatch):
     monkeypatch.setattr(clipboard_module.win32clipboard, "GetClipboardSequenceNumber", lambda: 10)
     assert clipboard.wait_change(10, 0.1) == 10
     sequence = iter([11, 12] + [13] * 1000)
-    monkeypatch.setattr(clipboard_module.win32clipboard, "GetClipboardSequenceNumber", lambda: next(sequence))
+    monkeypatch.setattr(
+        clipboard_module.win32clipboard, "GetClipboardSequenceNumber", lambda: next(sequence)
+    )
     assert clipboard.wait_change(10, 1.0) == 13
 
 
@@ -94,24 +100,43 @@ def test_changed_clipboard_during_backup_prevents_insertion(app, monkeypatch):
     sequence = iter([10, 11])
     clipboard = Clipboard.__new__(Clipboard)
     clipboard.clipboard = SimpleNamespace(mimeData=QMimeData)
-    monkeypatch.setattr(clipboard_module.win32clipboard, "GetClipboardSequenceNumber", lambda: next(sequence))
+    monkeypatch.setattr(
+        clipboard_module.win32clipboard, "GetClipboardSequenceNumber", lambda: next(sequence)
+    )
     with pytest.raises(RuntimeError, match="clipboard changed"):
         clipboard.replace("must not be inserted")
 
 
 def test_html_becomes_markdown_without_images(app):
     mime = QMimeData()
-    mime.setHtml("<h1>Report</h1><ul><li>first</li><li>second</li></ul><table><tr><th>A</th><th>B</th></tr><tr><td>1</td><td>2</td></tr></table>"
-                 "<p>See <a href='https://example.com/page'>the page</a> <img src='https://example.com/a.png' alt='chart'></p>")
+    mime.setHtml(
+        "<h1>Report</h1><ul><li>first</li><li>second</li></ul>"
+        "<table><tr><th>A</th><th>B</th></tr><tr><td>1</td><td>2</td></tr></table>"
+        "<p>See <a href='https://example.com/page'>the page</a> "
+        "<img src='https://example.com/a.png' alt='chart'></p>"
+    )
     mime.setText("Report first second")
     source = source_from_mime(mime, "selection", "chrome.exe", "No text")
-    assert source["format"] == "markdown" and source["kind"] == "selection" and source["origin"] == "chrome.exe" and source["image"] is None
+    assert (
+        source["format"] == "markdown"
+        and source["kind"] == "selection"
+        and source["origin"] == "chrome.exe"
+        and source["image"] is None
+    )
     text = source["text"]
-    assert "# Report" in text and "- first" in text and "|A|B|" in text and "[the page](https://example.com/page)" in text
+    assert (
+        "# Report" in text
+        and "- first" in text
+        and "|A|B|" in text
+        and "[the page](https://example.com/page)" in text
+    )
     assert "![" not in text
 
 
-@pytest.mark.skipif(os.environ.get("QT_QPA_PLATFORM") == "offscreen", reason="the offscreen platform has no font weights")
+@pytest.mark.skipif(
+    os.environ.get("QT_QPA_PLATFORM") == "offscreen",
+    reason="the offscreen platform has no font weights",
+)
 def test_html_emphasis_survives_on_windows(app):
     mime = QMimeData()
     mime.setHtml("<p>Some <b>bold</b> text</p>")
@@ -122,7 +147,12 @@ def test_plain_text_stays_plain(app):
     mime = QMimeData()
     mime.setText("2 * 3 # not a heading _x_")
     assert source_from_mime(mime, "clipboard", "Clipboard", "No text") == {
-        "kind": "clipboard", "format": "plain", "text": "2 * 3 # not a heading _x_", "image": None, "origin": "Clipboard"}
+        "kind": "clipboard",
+        "format": "plain",
+        "text": "2 * 3 # not a heading _x_",
+        "image": None,
+        "origin": "Clipboard",
+    }
 
 
 def test_image_is_scaled_to_png(app):

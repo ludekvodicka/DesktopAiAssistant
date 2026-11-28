@@ -1,4 +1,5 @@
 import base64
+import contextlib
 import json
 import logging
 import os
@@ -37,14 +38,60 @@ CLAUDE_ACCOUNT_ERROR = re.compile(
 claude_cooldowns: dict[str, float] = {}
 
 
-CLAUDE_ARGS = ["-p", "--tools", "", "--safe-mode", "--no-session-persistence", "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}',
-               "--permission-mode", "dontAsk", "--permission-prompts", "none", "--no-chrome"]
-CODEX_ARGS = ["--ephemeral", "--skip-git-repo-check", "--ignore-user-config", "--ignore-rules", "--sandbox", "read-only", "--json",
-              "-c", 'approval_policy="never"', "-c", 'web_search="disabled"',
-              "--disable", "shell_tool", "--disable", "hooks", "--disable", "plugins", "--disable", "multi_agent",
-              "--disable", "apps", "--disable", "unified_exec", "--disable", "multi_agent_v2",
-              "--disable", "browser_use", "--disable", "browser_use_external", "--disable", "in_app_browser",
-              "--disable", "image_generation", "--disable", "view_image", "--disable", "skill_search"]
+CLAUDE_ARGS = [
+    "-p",
+    "--tools",
+    "",
+    "--safe-mode",
+    "--no-session-persistence",
+    "--strict-mcp-config",
+    "--mcp-config",
+    '{"mcpServers":{}}',
+    "--permission-mode",
+    "dontAsk",
+    "--permission-prompts",
+    "none",
+    "--no-chrome",
+]
+CODEX_ARGS = [
+    "--ephemeral",
+    "--skip-git-repo-check",
+    "--ignore-user-config",
+    "--ignore-rules",
+    "--sandbox",
+    "read-only",
+    "--json",
+    "-c",
+    'approval_policy="never"',
+    "-c",
+    'web_search="disabled"',
+    "--disable",
+    "shell_tool",
+    "--disable",
+    "hooks",
+    "--disable",
+    "plugins",
+    "--disable",
+    "multi_agent",
+    "--disable",
+    "apps",
+    "--disable",
+    "unified_exec",
+    "--disable",
+    "multi_agent_v2",
+    "--disable",
+    "browser_use",
+    "--disable",
+    "browser_use_external",
+    "--disable",
+    "in_app_browser",
+    "--disable",
+    "image_generation",
+    "--disable",
+    "view_image",
+    "--disable",
+    "skill_search",
+]
 
 
 class Cancelled(Exception):
@@ -70,10 +117,8 @@ def terminate(process):
         parent = psutil.Process(process.pid)
         children = parent.children(recursive=True)
         for child in children:
-            try:
+            with contextlib.suppress(psutil.NoSuchProcess):
                 child.kill()
-            except psutil.NoSuchProcess:
-                pass
         parent.kill()
         psutil.wait_procs(children + [parent], timeout=3)
     except psutil.NoSuchProcess:
@@ -81,9 +126,19 @@ def terminate(process):
 
 
 def run_process(args, cancel, cwd=None, env=None, input_text="", timeout=90, shell=False):
-    process = subprocess.Popen(args, cwd=cwd, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                               stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace",
-                               creationflags=subprocess.CREATE_NO_WINDOW, shell=shell)
+    process = subprocess.Popen(
+        args,
+        cwd=cwd,
+        env=env,
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        creationflags=subprocess.CREATE_NO_WINDOW,
+        shell=shell,
+    )
     started = time.monotonic()
     first = True
     try:
@@ -95,11 +150,14 @@ def run_process(args, cancel, cwd=None, env=None, input_text="", timeout=90, she
             try:
                 out, err = process.communicate(input_text if first else None, timeout=0.15)
                 if process.returncode:
-                    # Claude CLI prints structured auth/limit failures to stdout even on non-zero exit.
+                    # Claude CLI prints structured auth/limit failures to stdout even on
+                    # non-zero exit.
                     detail = err.strip()
                     if not detail or (out.strip().startswith("{") and "is_error" in out):
                         detail = out.strip() or detail
-                    raise RuntimeError(f"Process exited with code {process.returncode}: {detail[-1200:]}")
+                    raise RuntimeError(
+                        f"Process exited with code {process.returncode}: {detail[-1200:]}"
+                    )
                 if len(out) > 2_000_000:
                     raise ValueError("Provider output is too large")
                 return out
@@ -114,7 +172,14 @@ def run_process(args, cancel, cwd=None, env=None, input_text="", timeout=90, she
 def provider_env(name):
     env = dict(os.environ)
     for key in list(env):
-        if key in ("OPENAI_API_KEY", "OPENAI_BASE_URL", "ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL", "CLAUDECODE", "CLAUDE_CODE_OAUTH_TOKEN") or key.startswith(("CODEX_", "CLAUDE_CODE_", "JAMAT_")):
+        if key in (
+            "OPENAI_API_KEY",
+            "OPENAI_BASE_URL",
+            "ANTHROPIC_API_KEY",
+            "ANTHROPIC_BASE_URL",
+            "CLAUDECODE",
+            "CLAUDE_CODE_OAUTH_TOKEN",
+        ) or key.startswith(("CODEX_", "CLAUDE_CODE_", "JAMAT_")):
             env.pop(key)
     if name == "codex":
         home = data_dir() / "codex"
@@ -189,7 +254,9 @@ def run_claude_once(args, cancel, folder, env, stdin, timeout, image, report_com
     if report_command and isinstance(envelope.get("modelUsage"), dict) and envelope["modelUsage"]:
         account_broker.report_later(report_command, json.dumps(envelope))
     if envelope.get("is_error") or envelope.get("subtype") != "success":
-        raise RuntimeError("Claude did not complete successfully: " + str(envelope.get("result", ""))[:500])
+        raise RuntimeError(
+            "Claude did not complete successfully: " + str(envelope.get("result", ""))[:500]
+        )
     result = envelope.get("structured_output")
     return json.loads(envelope["result"]) if result is None else result
 
@@ -205,11 +272,37 @@ def invoke(config, request, schema, cancel, image=None, timeout=90):
             if image is None:
                 args += ["--output-format", "json"]
             else:
-                # The CLI takes images only as stream-json content blocks, and that input requires stream-json output.
-                args += ["--input-format", "stream-json", "--output-format", "stream-json", "--verbose"]
-                stdin = json.dumps({"type": "user", "message": {"role": "user", "content": [
-                    {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": base64.b64encode(image).decode()}},
-                    {"type": "text", "text": request}]}}) + "\n"
+                # The CLI takes images only as stream-json content blocks, and that input
+                # requires stream-json output.
+                args += [
+                    "--input-format",
+                    "stream-json",
+                    "--output-format",
+                    "stream-json",
+                    "--verbose",
+                ]
+                stdin = (
+                    json.dumps(
+                        {
+                            "type": "user",
+                            "message": {
+                                "role": "user",
+                                "content": [
+                                    {
+                                        "type": "image",
+                                        "source": {
+                                            "type": "base64",
+                                            "media_type": "image/png",
+                                            "data": base64.b64encode(image).decode(),
+                                        },
+                                    },
+                                    {"type": "text", "text": request},
+                                ],
+                            },
+                        }
+                    )
+                    + "\n"
+                )
         elif provider == "codex":
             schema_file = Path(folder) / "schema.json"
             schema_file.write_text(json.dumps(schema), "utf-8")
@@ -227,10 +320,14 @@ def invoke(config, request, schema, cancel, image=None, timeout=90):
         if provider == "codex":
             args += ["-"]
         if provider == "claude":
-            broker_value = account_broker.answer(config.get("accountBroker", ""), "AiAssistant", "interactive", cancel)
+            broker_value = account_broker.answer(
+                config.get("accountBroker", ""), "AiAssistant", "interactive", cancel
+            )
             if broker_value is not None:
                 env, report_command = account_broker.apply(provider_env("claude"), broker_value)
-                return run_claude_once(args, cancel, folder, env, stdin, timeout, image, report_command)
+                return run_claude_once(
+                    args, cancel, folder, env, stdin, timeout, image, report_command
+                )
             candidates = claude_candidates(config)
             has_multiple = len(candidates) > 1
             for index, account in enumerate(candidates):
@@ -247,15 +344,24 @@ def invoke(config, request, schema, cancel, image=None, timeout=90):
                         if index + 1 < len(candidates):
                             next_account = candidates[index + 1]
                             next_label = "Default" if next_account is None else next_account["name"]
-                            log.warning("claude account %s unavailable, trying %s", label, next_label)
+                            log.warning(
+                                "claude account %s unavailable, trying %s", label, next_label
+                            )
                             continue
                     raise
         elif provider == "codex":
             output = run_process(args, cancel, folder, provider_env("codex"), stdin, timeout)
             events = [json.loads(line) for line in output.splitlines() if line.strip()]
-            if not any(x.get("type") == "turn.completed" for x in events) or any(x.get("type") in ("error", "turn.failed") for x in events):
+            if not any(x.get("type") == "turn.completed" for x in events) or any(
+                x.get("type") in ("error", "turn.failed") for x in events
+            ):
                 raise RuntimeError("Codex did not complete successfully")
-            messages = [x["item"]["text"] for x in events if x.get("type") == "item.completed" and x.get("item", {}).get("type") == "agent_message"]
+            messages = [
+                x["item"]["text"]
+                for x in events
+                if x.get("type") == "item.completed"
+                and x.get("item", {}).get("type") == "agent_message"
+            ]
             if not messages:
                 raise ValueError("Codex returned no final text")
             return json.loads(messages[-1])
@@ -264,21 +370,30 @@ def invoke(config, request, schema, cancel, image=None, timeout=90):
 
 
 def transform(config, action, text, cancel):
-    request = prompt(action, text, config["nativeLanguage"], config["socialLowercase"], config["rules"][action])
+    request = prompt(
+        action, text, config["nativeLanguage"], config["socialLowercase"], config["rules"][action]
+    )
     return validate_result(text, invoke(config, request, SCHEMA, cancel))
 
 
 def translate(config, source, cancel):
-    request = translation_prompt(config["nativeLanguage"], source["format"], source["text"], config["rules"]["translate"])
+    request = translation_prompt(
+        config["nativeLanguage"], source["format"], source["text"], config["rules"]["translate"]
+    )
     schema = IMAGE_SCHEMA if source["format"] == "image" else SCHEMA
-    return validate_translation(source, invoke(config, request, schema, cancel, source["image"], timeout=180))
-
+    return validate_translation(
+        source, invoke(config, request, schema, cancel, source["image"], timeout=180)
+    )
 
 
 def explain(config, source, cancel):
-    request = explanation_prompt(config["nativeLanguage"], source["format"], source["text"], config["rules"]["explain"])
+    request = explanation_prompt(
+        config["nativeLanguage"], source["format"], source["text"], config["rules"]["explain"]
+    )
     schema = IMAGE_SCHEMA if source["format"] == "image" else SCHEMA
-    return validate_explanation(source, invoke(config, request, schema, cancel, source["image"], timeout=180))
+    return validate_explanation(
+        source, invoke(config, request, schema, cancel, source["image"], timeout=180)
+    )
 
 
 def answer(config, source, translation, conversation, question, cancel):
@@ -287,6 +402,7 @@ def answer(config, source, translation, conversation, question, cancel):
 
 
 def clean_jobs():
-    # Called at start under the single-instance lock, so no job folder is in use; a crash can leave a region PNG behind.
+    # Called at start under the single-instance lock, so no job folder is in use; a crash can
+    # leave a region PNG behind.
     for folder in (data_dir() / "jobs").glob("job-*"):
         shutil.rmtree(folder, ignore_errors=True)

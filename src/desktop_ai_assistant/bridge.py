@@ -89,11 +89,16 @@ class BrowserBridge:
             self.pending[request_id] = (client_id, event, reply)
         try:
             with client[1]:
-                client[0].send_bytes(json.dumps({"id": request_id, "op": operation, **data}).encode())
+                client[0].send_bytes(
+                    json.dumps({"id": request_id, "op": operation, **data}).encode()
+                )
             if not event.wait(4):
                 raise TimeoutError("Browser did not respond")
             if not reply.get("ok"):
-                raise BrowserRequestError(reply.get("error", "Unsupported browser field"), reply.get("code", "editor_error"))
+                raise BrowserRequestError(
+                    reply.get("error", "Unsupported browser field"),
+                    reply.get("code", "editor_error"),
+                )
             return reply["value"]
         finally:
             with self.lock:
@@ -104,7 +109,10 @@ class BrowserBridge:
         with self.lock:
             clients = list(self.clients)
         if not clients:
-            raise RuntimeError("Browser extension is disconnected. Choose UIA plain text to edit without it, or connect the extension to preserve formatting.")
+            raise RuntimeError(
+                "Browser extension is disconnected. Choose UIA plain text to edit without it, "
+                "or connect the extension to preserve formatting."
+            )
         errors = []
         for client in clients:
             try:
@@ -114,9 +122,14 @@ class BrowserBridge:
             except (RuntimeError, TimeoutError, OSError) as error:
                 errors.append(error)
         if len(matches) > 1:
-            raise RuntimeError("Several browser windows reported an editor. Focus just the window you want to edit.")
+            raise RuntimeError(
+                "Several browser windows reported an editor. "
+                "Focus just the window you want to edit."
+            )
         if not matches:
-            relevant = [error for error in errors if getattr(error, "code", "") != "browser_not_focused"]
+            relevant = [
+                error for error in errors if getattr(error, "code", "") != "browser_not_focused"
+            ]
             raise RuntimeError(str((relevant or errors)[0]))
         return matches[0]
 
@@ -139,17 +152,21 @@ class BrowserBridge:
 
 def native_host():
     import msvcrt
+
     msvcrt.setmode(sys.stdin.fileno(), os.O_BINARY)
     msvcrt.setmode(sys.stdout.fileno(), os.O_BINARY)
     from .browser_setup import origin_allowed
+
     if len(sys.argv) < 3 or not origin_allowed(sys.argv[2]):
         return 2
     address, key = credentials()
     connection = Client(address, family="AF_PIPE", authkey=key)
     from . import __version__
+
     hello = json.dumps({"op": "hello", "version": __version__}).encode()
     sys.stdout.buffer.write(struct.pack("<I", len(hello)) + hello)
     sys.stdout.buffer.flush()
+
     def receive():
         try:
             while True:
@@ -158,6 +175,7 @@ def native_host():
                 sys.stdout.buffer.flush()
         except (EOFError, OSError):
             os._exit(0)
+
     threading.Thread(target=receive, daemon=True).start()
     try:
         while True:

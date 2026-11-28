@@ -16,10 +16,34 @@ from desktop_ai_assistant.windows_text import WindowsText
 
 
 def open_edit(style):
-    parent = win32gui.CreateWindowEx(0, "STATIC", "Desktop AI owned integration test", win32con.WS_OVERLAPPEDWINDOW | win32con.WS_VISIBLE,
-                                   50, 50, 500, 260, 0, 0, 0, None)
-    edit = win32gui.CreateWindowEx(0, "EDIT", "Hello world", win32con.WS_CHILD | win32con.WS_VISIBLE | win32con.ES_MULTILINE | style,
-                                 10, 10, 450, 180, parent, 1, 0, None)
+    parent = win32gui.CreateWindowEx(
+        0,
+        "STATIC",
+        "Desktop AI owned integration test",
+        win32con.WS_OVERLAPPEDWINDOW | win32con.WS_VISIBLE,
+        50,
+        50,
+        500,
+        260,
+        0,
+        0,
+        0,
+        None,
+    )
+    edit = win32gui.CreateWindowEx(
+        0,
+        "EDIT",
+        "Hello world",
+        win32con.WS_CHILD | win32con.WS_VISIBLE | win32con.ES_MULTILINE | style,
+        10,
+        10,
+        450,
+        180,
+        parent,
+        1,
+        0,
+        None,
+    )
     foreground_thread, _ = win32process.GetWindowThreadProcessId(win32gui.GetForegroundWindow())
     own_thread = win32api.GetCurrentThreadId()
     if own_thread != foreground_thread:
@@ -35,13 +59,16 @@ def open_edit(style):
 
 
 def pump(exercise):
-    # The test windows belong to this thread, so it must keep pumping while the worker talks to them.
+    # The test windows belong to this thread, so it must keep pumping while the worker talks
+    # to them.
     results = []
+
     def run():
         try:
             exercise()
         except BaseException as error:
             results.append(error)
+
     thread = threading.Thread(target=run)
     thread.start()
     deadline = time.monotonic() + 25
@@ -56,6 +83,7 @@ def pump(exercise):
 def test_real_windows_edit_selection_whole_and_conflict():
     parent = open_edit(0)
     adapter = WindowsText()
+
     def exercise():
         target = foreground()
         snapshot = adapter.capture(target)
@@ -70,6 +98,7 @@ def test_real_windows_edit_selection_whole_and_conflict():
         assert whole["text"] == "Hello Earth"
         after = adapter.apply(whole, "Hello\r\nEarth")
         assert after["full"] == "Hello\r\nEarth"
+
     try:
         pump(exercise)
     finally:
@@ -90,7 +119,15 @@ def test_read_only_edit_is_read_without_touching_the_clipboard():
         sequence = win32clipboard.GetClipboardSequenceNumber()
         pump(lambda: sources.append(engine.read_selection(foreground())))
         clipboard.app.processEvents()
-        assert sources == [{"kind": "selection", "format": "plain", "text": "world", "image": None, "origin": "python.exe"}]
+        assert sources == [
+            {
+                "kind": "selection",
+                "format": "plain",
+                "text": "world",
+                "image": None,
+                "origin": "python.exe",
+            }
+        ]
         assert clipboard.clipboard.text() == "synthetic previous clipboard"
         assert win32clipboard.GetClipboardSequenceNumber() == sequence
     finally:

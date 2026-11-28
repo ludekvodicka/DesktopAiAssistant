@@ -36,8 +36,11 @@ class PackageRelease:
         output.mkdir(parents=True)
         archive = output / f"{PackageRelease.name}-{version}-win-x64.zip"
         longest = PackageRelease.zip(source, archive)
-        print(f"{archive.name}: {archive.stat().st_size} bytes, longest relative path {longest} characters",
-              flush=True)
+        print(
+            f"{archive.name}: {archive.stat().st_size} bytes, "
+            f"longest relative path {longest} characters",
+            flush=True,
+        )
         if iscc is not None:
             PackageRelease.installer(iscc, version)
         return 0
@@ -46,6 +49,7 @@ class PackageRelease:
     def version() -> str:
         sys.path.insert(0, str(PackageRelease.root / "src"))
         from desktop_ai_assistant import __version__
+
         return __version__
 
     @staticmethod
@@ -68,10 +72,17 @@ class PackageRelease:
     @staticmethod
     def installer(iscc: Path, version: str) -> None:
         script = PackageRelease.root / "packaging" / "installer.iss"
-        completed = subprocess.run([str(iscc), "/Q", f"/DAppVersion={version}", str(script)], check=False)
+        completed = subprocess.run(
+            [str(iscc), "/Q", f"/DAppVersion={version}", str(script)], check=False
+        )
         if completed.returncode != 0:
             raise SystemExit(f"Inno Setup failed with exit code {completed.returncode}")
-        setup = PackageRelease.root / "dist" / "release" / f"{PackageRelease.name}-Setup-{version}-x64.exe"
+        setup = (
+            PackageRelease.root
+            / "dist"
+            / "release"
+            / f"{PackageRelease.name}-Setup-{version}-x64.exe"
+        )
         if not setup.is_file():
             raise SystemExit(f"Inno Setup wrote no {setup.name}")
         print(f"{setup.name}: {setup.stat().st_size} bytes", flush=True)
@@ -88,8 +99,10 @@ class PackageRelease:
         for candidate in candidates:
             if candidate and Path(candidate).is_file():
                 return Path(candidate)
-        raise SystemExit("Inno Setup 6 (ISCC.exe) was not found. Install it, set ISCC to its path, "
-                         "or pass --zip-only.")
+        raise SystemExit(
+            "Inno Setup 6 (ISCC.exe) was not found. Install it, set ISCC to its path, "
+            "or pass --zip-only."
+        )
 
 
 if __name__ == "__main__":

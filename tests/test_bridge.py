@@ -18,15 +18,26 @@ def test_native_host_pipe_roundtrip(tmp_path, monkeypatch, registration):
     if registration == "legacy":
         (tmp_path / "extension.json").write_text(json.dumps({"id": extension}), "utf-8")
     elif registration == "automatic":
-        (tmp_path / "native-host.json").write_text(json.dumps({"allowed_origins": [f"chrome-extension://{extension}/"]}), "utf-8")
+        (tmp_path / "native-host.json").write_text(
+            json.dumps({"allowed_origins": [f"chrome-extension://{extension}/"]}), "utf-8"
+        )
     else:
         raise ValueError(registration)
     bridge = BrowserBridge()
-    args = [os.environ["DESKTOP_AI_HOST_EXE"]] if os.environ.get("DESKTOP_AI_HOST_EXE") else [sys.executable, "-m", "desktop_ai_assistant", "--native-host"]
-    host = subprocess.Popen(args + [f"chrome-extension://{extension}/"],
-                            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                            creationflags=subprocess.CREATE_NO_WINDOW)
+    args = (
+        [os.environ["DESKTOP_AI_HOST_EXE"]]
+        if os.environ.get("DESKTOP_AI_HOST_EXE")
+        else [sys.executable, "-m", "desktop_ai_assistant", "--native-host"]
+    )
+    host = subprocess.Popen(
+        args + [f"chrome-extension://{extension}/"],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        creationflags=subprocess.CREATE_NO_WINDOW,
+    )
     errors = []
+
     def respond():
         try:
             size = struct.unpack("<I", host.stdout.read(4))[0]
@@ -36,11 +47,14 @@ def test_native_host_pipe_roundtrip(tmp_path, monkeypatch, registration):
             size = struct.unpack("<I", host.stdout.read(4))[0]
             request = json.loads(host.stdout.read(size))
             assert request["op"] == "capture"
-            payload = json.dumps({"id": request["id"], "ok": True, "value": {"text": "synthetic"}}).encode()
+            payload = json.dumps(
+                {"id": request["id"], "ok": True, "value": {"text": "synthetic"}}
+            ).encode()
             host.stdin.write(struct.pack("<I", len(payload)) + payload)
             host.stdin.flush()
         except Exception as error:
             errors.append(error)
+
     thread = threading.Thread(target=respond, daemon=True)
     thread.start()
     try:
@@ -68,10 +82,12 @@ def test_capture_reports_disconnection_and_preserves_editor_errors(tmp_path, mon
         with pytest.raises(RuntimeError, match="extension is disconnected"):
             bridge.capture({})
         bridge.clients = {"inactive": None, "active": None}
+
         def request(client, operation):
             if client == "inactive":
                 raise BrowserRequestError("Other window is inactive", "browser_not_focused")
             raise BrowserRequestError("Focus the Gmail subject or message body", "editor_error")
+
         monkeypatch.setattr(bridge, "request", request)
         with pytest.raises(RuntimeError, match="Gmail subject or message body"):
             bridge.capture({})

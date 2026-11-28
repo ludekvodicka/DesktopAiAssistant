@@ -18,7 +18,9 @@ def background_worker(connection, revision):
     import comtypes.client
 
     from desktop_ai_assistant import clipboard
+
     state = {}
+
     class Requests:
         def recv(self):
             request = connection.recv()
@@ -27,6 +29,7 @@ def background_worker(connection, revision):
 
         def __getattr__(self, key):
             return getattr(connection, key)
+
     class Automation:
         def __init__(self, automation):
             self.automation = automation
@@ -39,11 +42,14 @@ def background_worker(connection, revision):
 
         def __getattr__(self, key):
             return getattr(self.automation, key)
+
     factory = comtypes.client.CreateObject
     comtypes.client.CreateObject = lambda *args, **kwargs: Automation(factory(*args, **kwargs))
     windows_text.same_target = lambda target: state["capture"]
+
     def no_clipboard(*args):
         raise AssertionError("Background insertion must not use the clipboard")
+
     clipboard.Clipboard.replace = no_clipboard
     windows_text.send_keys = no_clipboard
     real_worker(Requests(), revision)
@@ -58,8 +64,34 @@ def test_background_write_retains_identity_content_focus_and_clipboard(kind, cha
     source = None
     source_window = None
     if kind == "native":
-        hwnd = win32gui.CreateWindowEx(0x08000000, "STATIC", "Owned source", win32con.WS_OVERLAPPEDWINDOW | win32con.WS_VISIBLE, -30000, -30000, 500, 260, 0, 0, 0, None)
-        control = win32gui.CreateWindowEx(0, "EDIT", text, win32con.WS_CHILD | win32con.WS_VISIBLE | win32con.ES_MULTILINE, 10, 10, 450, 180, hwnd, 1, 0, None)
+        hwnd = win32gui.CreateWindowEx(
+            0x08000000,
+            "STATIC",
+            "Owned source",
+            win32con.WS_OVERLAPPEDWINDOW | win32con.WS_VISIBLE,
+            -30000,
+            -30000,
+            500,
+            260,
+            0,
+            0,
+            0,
+            None,
+        )
+        control = win32gui.CreateWindowEx(
+            0,
+            "EDIT",
+            text,
+            win32con.WS_CHILD | win32con.WS_VISIBLE | win32con.ES_MULTILINE,
+            10,
+            10,
+            450,
+            180,
+            hwnd,
+            1,
+            0,
+            None,
+        )
         win32gui.SendMessage(control, win32con.EM_SETSEL, 6, 11)
     elif kind == "qt":
         source_window = QWidget()
@@ -88,7 +120,13 @@ def test_background_write_retains_identity_content_focus_and_clipboard(kind, cha
     destination.show()
     app.processEvents()
     process = psutil.Process()
-    target = {"hwnd": hwnd, "pid": process.pid, "started": process.create_time(), "process": process.name(), "title": "Owned source"}
+    target = {
+        "hwnd": hwnd,
+        "pid": process.pid,
+        "started": process.create_time(),
+        "process": process.name(),
+        "title": "Owned source",
+    }
     adapter = WindowsText()
     captured, switched = threading.Event(), threading.Event()
     errors, results = [], []
@@ -129,6 +167,7 @@ def test_background_write_retains_identity_content_focus_and_clipboard(kind, cha
                         win32gui.DestroyWindow(hwnd)
                     else:
                         import shiboken6
+
                         shiboken6.delete(source_window)
                 elif change == "context":
                     win32gui.SetWindowText(hwnd, "Different document")

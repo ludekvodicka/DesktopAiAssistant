@@ -39,7 +39,9 @@ class RegionPicker(QObject):
         self.component = QQmlComponent(self.engine, QUrl.fromLocalFile(qml_file))
         self.escape = QTimer(self)
         self.escape.setInterval(50)
-        self.escape.timeout.connect(lambda: self.cancel() if user32.GetAsyncKeyState(27) & 0x8000 else None)
+        self.escape.timeout.connect(
+            lambda: self.cancel() if user32.GetAsyncKeyState(27) & 0x8000 else None
+        )
         self.delay = QTimer(self)
         self.delay.setSingleShot(True)
         self.delay.setInterval(150)
@@ -54,11 +56,15 @@ class RegionPicker(QObject):
     def grab(self):
         screens = QGuiApplication.screens()
         self.areas = [screen.geometry() for screen in screens]
-        self.provider.shots = [screen.grabWindow(0) for screen in screens]   # memory only, never written to disk
+        self.provider.shots = [
+            screen.grabWindow(0) for screen in screens
+        ]  # memory only, never written to disk
         self.serial += 1
         cursor = QCursor.pos()
         for index, screen in enumerate(screens):
-            window = self.component.createWithInitialProperties({"index": index, "source": f"image://frozen/{index}/{self.serial}"})
+            window = self.component.createWithInitialProperties(
+                {"index": index, "source": f"image://frozen/{index}/{self.serial}"}
+            )
             window.setScreen(screen)
             window.setGeometry(self.areas[index])
             window.show()
@@ -84,5 +90,7 @@ class RegionPicker(QObject):
         if width < 12 or height < 12:
             return
         ratio = shot.width() / area.width()
-        pixels = QRect(round(x * ratio), round(y * ratio), round(width * ratio), round(height * ratio)).intersected(shot.rect())
+        pixels = QRect(
+            round(x * ratio), round(y * ratio), round(width * ratio), round(height * ratio)
+        ).intersected(shot.rect())
         self.picked.emit(image_png(shot.copy(pixels).toImage()))

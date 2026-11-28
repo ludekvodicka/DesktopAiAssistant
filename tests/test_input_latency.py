@@ -1,3 +1,4 @@
+import contextlib
 import ctypes as C
 import multiprocessing as mp
 import os
@@ -25,7 +26,10 @@ from desktop_ai_assistant.winapi import (
 
 pytestmark = pytest.mark.skipif(
     os.environ.get("DESKTOP_AI_LATENCY_TESTS") != "1",
-    reason="The legacy run delays real mouse input for about 2 s; set DESKTOP_AI_LATENCY_TESTS=1 to opt in",
+    reason=(
+        "The legacy run delays real mouse input for about 2 s; "
+        "set DESKTOP_AI_LATENCY_TESTS=1 to opt in"
+    ),
 )
 
 MOVES, SPACING, MOVE_MARKER = 10, 0.3, 0x4C415400
@@ -53,13 +57,23 @@ kernel32.GetTickCount.restype = W.DWORD
 
 
 class KeyboardEvent(C.Structure):
-    _fields_ = [("vkCode", W.DWORD), ("scanCode", W.DWORD), ("flags", W.DWORD),
-                ("time", W.DWORD), ("dwExtraInfo", C.c_size_t)]
+    _fields_ = [
+        ("vkCode", W.DWORD),
+        ("scanCode", W.DWORD),
+        ("flags", W.DWORD),
+        ("time", W.DWORD),
+        ("dwExtraInfo", C.c_size_t),
+    ]
 
 
 class MouseEvent(C.Structure):
-    _fields_ = [("pt", W.POINT), ("mouseData", W.DWORD), ("flags", W.DWORD),
-                ("time", W.DWORD), ("dwExtraInfo", C.c_size_t)]
+    _fields_ = [
+        ("pt", W.POINT),
+        ("mouseData", W.DWORD),
+        ("flags", W.DWORD),
+        ("time", W.DWORD),
+        ("dwExtraInfo", C.c_size_t),
+    ]
 
 
 def _receive(connection, expected, timeout=20):
@@ -127,17 +141,20 @@ def _legacy_hooks():
     @HOOK_CALLBACK
     def keyboard(code, message, data):
         nonlocal revision
-        if code >= 0 and message in (0x0100, 0x0104):
-            if KeyboardEvent.from_address(data).dwExtraInfo != INPUT_MARKER:
-                revision += 1
+        if (
+            code >= 0
+            and message in (0x0100, 0x0104)
+            and KeyboardEvent.from_address(data).dwExtraInfo != INPUT_MARKER
+        ):
+            revision += 1
         return hook_user32.CallNextHookEx(None, code, message, data)
 
     @HOOK_CALLBACK
     def mouse(code, message, data):
         nonlocal revision, clicks
-        if code >= 0 and message in (0x0201, 0x0204, 0x0207, 0x020b, 0x020a, 0x020e):
+        if code >= 0 and message in (0x0201, 0x0204, 0x0207, 0x020B, 0x020A, 0x020E):
             revision += 1
-        if code >= 0 and message in (0x0201, 0x0204, 0x0207, 0x020b):
+        if code >= 0 and message in (0x0201, 0x0204, 0x0207, 0x020B):
             clicks += 1
         return hook_user32.CallNextHookEx(None, code, message, data)
 
@@ -180,7 +197,9 @@ def _probe(connection):
 
 
 def _send_key():
-    events = (Input * 2)(*[Input(1, InputUnion(ki=KeyboardInput(135, 0, flags, 0, 0))) for flags in (0, 2)])
+    events = (Input * 2)(
+        *[Input(1, InputUnion(ki=KeyboardInput(135, 0, flags, 0, 0))) for flags in (0, 2)]
+    )
     if user32.SendInput(2, events, C.sizeof(Input)) != 2:
         user32.SendInput(1, C.byref(events[1]), C.sizeof(Input))
         raise RuntimeError("Windows refused the F24 sentinel")
@@ -219,7 +238,9 @@ def _victim(connection, kind, reader_end, interval):
             hooks = _legacy_hooks()
         elif kind == "raw":
             monitor = InputMonitor()
-            reader = mp.get_context("spawn").Process(target=_reader, args=(monitor.revision, reader_end), daemon=True)
+            reader = mp.get_context("spawn").Process(
+                target=_reader, args=(monitor.revision, reader_end), daemon=True
+            )
             reader.start()
         else:
             raise ValueError(kind)
@@ -258,10 +279,8 @@ def _finish_process(process, connection=None):
     except psutil.NoSuchProcess:
         descendants = []
     if connection is not None and process.is_alive():
-        try:
+        with contextlib.suppress(BrokenPipeError, EOFError, OSError):
             connection.send(("stop", None))
-        except (BrokenPipeError, EOFError, OSError):
-            pass
     process.join(5 if connection is not None else 0)
     if process.is_alive():
         process.terminate()
@@ -270,16 +289,12 @@ def _finish_process(process, connection=None):
         process.kill()
         process.join(3)
     for child in descendants:
-        try:
+        with contextlib.suppress(psutil.NoSuchProcess):
             child.terminate()
-        except psutil.NoSuchProcess:
-            pass
     _, alive = psutil.wait_procs(descendants, timeout=3)
     for child in alive:
-        try:
+        with contextlib.suppress(psutil.NoSuchProcess):
             child.kill()
-        except psutil.NoSuchProcess:
-            pass
     _, alive = psutil.wait_procs(alive, timeout=3)
     assert not process.is_alive() and not alive, "Latency test processes did not stop"
 
@@ -299,15 +314,22 @@ def test_system_input_delay(kind):
     interval = 0.2 if timeout is None or timeout >= 250 else timeout * 0.0008
     assert interval > 0, "LowLevelHooksTimeout must allow a positive GIL hold"
     legacy_bound = interval * 0.75
-    print(f"{kind}: LowLevelHooksTimeout {timeout if timeout is not None else 'default'}, "
-          f"GIL interval {interval * 1000:.1f} ms, legacy bound {legacy_bound * 1000:.1f} ms", flush=True)
+    print(
+        f"{kind}: LowLevelHooksTimeout {timeout if timeout is not None else 'default'}, "
+        f"GIL interval {interval * 1000:.1f} ms, legacy bound {legacy_bound * 1000:.1f} ms",
+        flush=True,
+    )
     context = mp.get_context("spawn")
     probe_end, probe_child = context.Pipe()
     victim_end, victim_child = context.Pipe()
     reader_end, reader_child = context.Pipe()
     probe = context.Process(target=_probe, args=(probe_child,), name="latency-probe", daemon=True)
-    victim = context.Process(target=_victim, args=(victim_child, kind, reader_child, interval),
-                             name="latency-victim", daemon=False)
+    victim = context.Process(
+        target=_victim,
+        args=(victim_child, kind, reader_child, interval),
+        name="latency-victim",
+        daemon=False,
+    )
     cursor = win32gui.GetCursorPos()
     try:
         probe.start()
@@ -325,7 +347,12 @@ def test_system_input_delay(kind):
             raise ValueError(kind)
         calls = []
         for index in range(MOVES):
-            event = Input(0, InputUnion(mi=MouseInput(1 if index % 2 else -1, 0, 0, 0x0001, 0, MOVE_MARKER + index)))
+            event = Input(
+                0,
+                InputUnion(
+                    mi=MouseInput(1 if index % 2 else -1, 0, 0, 0x0001, 0, MOVE_MARKER + index)
+                ),
+            )
             start = time.perf_counter()
             sent = user32.SendInput(1, C.byref(event), C.sizeof(Input))
             calls.append(time.perf_counter() - start)
@@ -335,16 +362,24 @@ def test_system_input_delay(kind):
         indexed_lags = _receive(probe_end, "lags")
         lags = [lag for _, lag in indexed_lags]
         worst = max(max(lags, default=0) / 1000, max(calls))
-        print(f"{kind}: probe lags by move {indexed_lags} ms; "
-              f"SendInput calls {[round(value * 1000, 3) for value in calls]} ms; "
-              f"SendInput max {max(calls) * 1000:.3f} ms; worst {worst * 1000:.3f} ms", flush=True)
+        print(
+            f"{kind}: probe lags by move {indexed_lags} ms; "
+            f"SendInput calls {[round(value * 1000, 3) for value in calls]} ms; "
+            f"SendInput max {max(calls) * 1000:.3f} ms; worst {worst * 1000:.3f} ms",
+            flush=True,
+        )
         assert len(lags) >= MOVES - 1, f"Probe saw only {len(lags)} of {MOVES} marked moves"
         if kind == "legacy":
-            assert worst >= legacy_bound, "The legacy positive control did not reproduce GIL input delay"
+            assert worst >= legacy_bound, (
+                "The legacy positive control did not reproduce GIL input delay"
+            )
         elif kind == "raw":
             reader_end.send(("go", None))
             counted = _receive(reader_end, "counted")
-            print(f"raw: sentinel counted after {counted * 1000:.3f} ms with the victim's GIL busy", flush=True)
+            print(
+                f"raw: sentinel counted after {counted * 1000:.3f} ms with the victim's GIL busy",
+                flush=True,
+            )
             assert worst < 0.050, f"Raw Input system delay was {worst * 1000:.3f} ms"
             assert counted < 0.050, f"Raw Input sentinel delay was {counted * 1000:.3f} ms"
         else:
@@ -356,6 +391,13 @@ def test_system_input_delay(kind):
             try:
                 _finish_process(probe, probe_end)
             finally:
-                for connection in (probe_end, probe_child, victim_end, victim_child, reader_end, reader_child):
+                for connection in (
+                    probe_end,
+                    probe_child,
+                    victim_end,
+                    victim_child,
+                    reader_end,
+                    reader_child,
+                ):
                     connection.close()
                 win32api.SetCursorPos(cursor)

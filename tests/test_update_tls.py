@@ -29,7 +29,9 @@ def test_updater_uses_only_the_patched_bundle(monkeypatch, tmp_path):
     context = create_update_transport()._context
     expected = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
     expected.load_verify_locations(cafile=certifi.where())
-    assert set(context.get_ca_certs(binary_form=True)) == set(expected.get_ca_certs(binary_form=True))
+    assert set(context.get_ca_certs(binary_form=True)) == set(
+        expected.get_ca_certs(binary_form=True)
+    )
     assert context.verify_mode == ssl.CERT_REQUIRED
     assert context.check_hostname is True
     assert context.minimum_version >= ssl.TLSVersion.TLSv1_2
@@ -48,8 +50,14 @@ def test_missing_or_broken_bundle_fails_closed(monkeypatch, tmp_path, content):
         create_update_transport()
 
 
-@pytest.mark.parametrize("cause", [TimeoutError("timeout"), socket.gaierror("DNS failure"),
-                                   ConnectionRefusedError("connection refused")])
+@pytest.mark.parametrize(
+    "cause",
+    [
+        TimeoutError("timeout"),
+        socket.gaierror("DNS failure"),
+        ConnectionRefusedError("connection refused"),
+    ],
+)
 def test_network_errors_do_not_count_as_distrust(cause):
     def fail(*args):
         raise urllib.error.URLError(cause)

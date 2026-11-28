@@ -9,9 +9,11 @@ def main():
     multiprocessing.freeze_support()
     if sys.argv[1:2] == ["--verify-update-tls"]:
         from .update_tls_check import main as verify_update_tls
+
         return verify_update_tls(sys.argv[2:])
     if "--native-host" in sys.argv:
         from .bridge import native_host
+
         raise SystemExit(native_host())
     os.environ["QT_QUICK_CONTROLS_STYLE"] = "Material"
     os.environ["QT_QUICK_CONTROLS_MATERIAL_VARIANT"] = "Dense"
@@ -28,6 +30,7 @@ def main():
     from .region import RegionPicker
     from .translation import reader_size
     from .updates import Updates
+
     parser = argparse.ArgumentParser()
     parser.add_argument("--settings", action="store_true")
     parser.add_argument("--smoke", action="store_true")
@@ -41,7 +44,11 @@ def main():
     app.setFont(QFont("Segoe UI", 10))
     lock = QLockFile(str(data_dir() / "instance.lock"))
     if not lock.tryLock(50):
-        QMessageBox.information(None, "Desktop AI Assistant", "The assistant is already running. Open Settings from its tray icon.")
+        QMessageBox.information(
+            None,
+            "Desktop AI Assistant",
+            "The assistant is already running. Open Settings from its tray icon.",
+        )
         return 1
     try:
         backend = Controller(app)
@@ -52,7 +59,9 @@ def main():
         backend.setupBrowser()
     qml = Path(__file__).parent / "qml"
     view = QQuickView()
-    view.setFlags(Qt.FramelessWindowHint | Qt.Tool | Qt.WindowStaysOnTopHint | Qt.WindowDoesNotAcceptFocus)
+    view.setFlags(
+        Qt.FramelessWindowHint | Qt.Tool | Qt.WindowStaysOnTopHint | Qt.WindowDoesNotAcceptFocus
+    )
     view.setColor(QColor("transparent"))
     view.rootContext().setContextProperty("backend", backend)
     view.setSource(QUrl.fromLocalFile(str(qml / "Overlay.qml")))
@@ -61,7 +70,9 @@ def main():
     backend.ring_window = int(view.winId())
     settings_engine = QQmlApplicationEngine()
     qml_errors = []
-    settings_engine.warnings.connect(lambda errors: qml_errors.extend(str(error) for error in errors))
+    settings_engine.warnings.connect(
+        lambda errors: qml_errors.extend(str(error) for error in errors)
+    )
     settings_engine.rootContext().setContextProperty("backend", backend)
     translator = backend.translator
     settings_engine.rootContext().setContextProperty("translator", translator)
@@ -70,7 +81,11 @@ def main():
     settings_engine.load(QUrl.fromLocalFile(str(qml / "Settings.qml")))
     settings_engine.load(QUrl.fromLocalFile(str(qml / "Reader.qml")))
     picker = RegionPicker(str(qml / "RegionPicker.qml"))
-    if view.status() == QQuickView.Error or len(settings_engine.rootObjects()) != 2 or picker.component.isError():
+    if (
+        view.status() == QQuickView.Error
+        or len(settings_engine.rootObjects()) != 2
+        or picker.component.isError()
+    ):
         errors = qml_errors + [str(error) for error in view.errors() + picker.component.errors()]
         (data_dir() / "startup-error.log").write_text("\n".join(errors), "utf-8")
         backend.close()
@@ -102,7 +117,9 @@ def main():
 
     app.commitDataRequest.connect(end_session)
     toast = QQuickView()
-    toast.setFlags(Qt.FramelessWindowHint | Qt.Tool | Qt.WindowStaysOnTopHint | Qt.WindowDoesNotAcceptFocus)
+    toast.setFlags(
+        Qt.FramelessWindowHint | Qt.Tool | Qt.WindowStaysOnTopHint | Qt.WindowDoesNotAcceptFocus
+    )
     toast.setColor(QColor("transparent"))
     toast.rootContext().setContextProperty("backend", backend)
     toast.rootContext().setContextProperty("translator", translator)
@@ -140,7 +157,12 @@ def main():
         if reader.isVisible():
             reader.resize(width, height)
         else:
-            reader.setGeometry(area.x() + (area.width() - width) // 2, area.y() + (area.height() - height) // 2, width, height)
+            reader.setGeometry(
+                area.x() + (area.width() - width) // 2,
+                area.y() + (area.height() - height) // 2,
+                width,
+                height,
+            )
         reader.show()
         reader.raise_()
         reader.requestActivate()
@@ -168,7 +190,9 @@ def main():
 
     def grow_reader():
         area = (app.screenAt(reader.position()) or app.primaryScreen()).availableGeometry()
-        _, height = reader_size([translator.resultHtml, translator.conversationHtml], bool(translator.note), area)
+        _, height = reader_size(
+            [translator.resultHtml, translator.conversationHtml], bool(translator.note), area
+        )
         # An answer only grows the window, so a size the user chose is never reduced.
         if height > reader.height():
             reader.resize(reader.width(), height)
@@ -215,20 +239,35 @@ def main():
     updates.balloon.connect(lambda title, message: tray.showMessage(title, message))
     updates.refused.connect(lambda message: tray.showMessage("Update", message))
     tray.setContextMenu(menu)
-    tray.activated.connect(lambda reason: backend.requestSettings.emit("settings") if reason == QSystemTrayIcon.DoubleClick else None)
+    tray.activated.connect(
+        lambda reason: (
+            backend.requestSettings.emit("settings")
+            if reason == QSystemTrayIcon.DoubleClick
+            else None
+        )
+    )
     tray.show()
+
     def show_ring():
         cursor = QCursor.pos()
         screen = app.screenAt(cursor) or app.primaryScreen()
         area = screen.availableGeometry()
-        view.setPosition(max(area.left(), min(cursor.x() - 360, area.right() - 719)), max(area.top(), min(cursor.y() - 360, area.bottom() - 719)))
+        view.setPosition(
+            max(area.left(), min(cursor.x() - 360, area.right() - 719)),
+            max(area.top(), min(cursor.y() - 360, area.bottom() - 719)),
+        )
         view.show()
+
     backend.requestMenu.connect(show_ring)
     backend.hideMenu.connect(view.hide)
     view.visibleChanged.connect(backend.ringVisible)
     app.aboutToQuit.connect(backend.close)
     app.aboutToQuit.connect(install_on_quit)
-    if options.settings or not backend.config.path.exists() or not QSystemTrayIcon.isSystemTrayAvailable():
+    if (
+        options.settings
+        or not backend.config.path.exists()
+        or not QSystemTrayIcon.isSystemTrayAvailable()
+    ):
         settings.show()
     if options.smoke or options.smoke_pages or options.screenshot:
         backend.monitor.stop()
@@ -236,11 +275,20 @@ def main():
         view.show()
         settings.show()
         pages = iter(range(1, 7)) if options.smoke_pages else iter([])
+
         def finish_smoke():
             if options.smoke_pages:
                 from PySide6.QtCore import QObject, QPointF
+
                 button = settings.findChild(QObject, "saveButton")
-                print("PAGE", settings.property("page"), "SAVE", button.isVisible(), button.mapToScene(QPointF()), flush=True)
+                print(
+                    "PAGE",
+                    settings.property("page"),
+                    "SAVE",
+                    button.isVisible(),
+                    button.mapToScene(QPointF()),
+                    flush=True,
+                )
             if options.screenshot:
                 folder = Path(options.screenshot)
                 folder.mkdir(parents=True, exist_ok=True)
@@ -255,6 +303,7 @@ def main():
                 return
             print("SMOKE_OK", flush=True)
             app.quit()
+
         QTimer.singleShot(1800, finish_smoke)
     else:
         if getattr(sys, "frozen", False):
@@ -265,6 +314,7 @@ def main():
     view.close()
     toast.close()
     import shiboken6
+
     shiboken6.delete(view)
     shiboken6.delete(toast)
     shiboken6.delete(settings_engine)
@@ -279,7 +329,11 @@ def main():
             arguments.append("--settings")
         started, _ = QProcess.startDetached(sys.executable, arguments, os.getcwd())
         if not started:
-            QMessageBox.critical(None, "Desktop AI Assistant", "Restart failed. Start the application again manually.")
+            QMessageBox.critical(
+                None,
+                "Desktop AI Assistant",
+                "Restart failed. Start the application again manually.",
+            )
             return 1
     return result
 

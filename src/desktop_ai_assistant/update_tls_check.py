@@ -23,11 +23,17 @@ INCIDENT_HOSTS = tuple(
     for cross in ("", "-aaa")
 )
 API = "https://api.github.com/repos/ludekvodicka/DesktopAiAssistant/releases/latest"
-CHECKSUMS = "https://github.com/ludekvodicka/DesktopAiAssistant/releases/latest/download/SHA256SUMS.txt"
+CHECKSUMS = (
+    "https://github.com/ludekvodicka/DesktopAiAssistant/releases/latest/download/SHA256SUMS.txt"
+)
 
 
 def check(transport, method: str, url: str, reject: bool) -> dict:
-    result = {"method": method, "url": url, "expected": "certificate-error" if reject else "accepted"}
+    result = {
+        "method": method,
+        "url": url,
+        "expected": "certificate-error" if reject else "accepted",
+    }
     try:
         if method == "get_text":
             body = transport.get_text(url, 1_048_576)
@@ -41,12 +47,17 @@ def check(transport, method: str, url: str, reject: bool) -> dict:
             expected = None if reject else transport.get_text(url, 1_048_576).encode("utf-8")
             with tempfile.TemporaryDirectory(prefix="update-tls-") as folder:
                 destination = Path(folder) / "response"
-                digest = transport.download(url, destination,
-                                            1_048_576 if expected is None else len(expected),
-                                            lambda _: None, lambda: False)
+                digest = transport.download(
+                    url,
+                    destination,
+                    1_048_576 if expected is None else len(expected),
+                    lambda _: None,
+                    lambda: False,
+                )
                 if expected is not None and (
-                        destination.read_bytes() != expected or
-                        digest != hashlib.sha256(expected).hexdigest()):
+                    destination.read_bytes() != expected
+                    or digest != hashlib.sha256(expected).hexdigest()
+                ):
                     raise ValueError("Downloaded control differs from its text response")
         else:
             raise ValueError(f"Unknown transport method: {method}")
@@ -54,9 +65,12 @@ def check(transport, method: str, url: str, reject: bool) -> dict:
     except Exception as error:
         cause = error.reason if isinstance(error, urllib.error.URLError) else error
         certificate_error = isinstance(cause, ssl.SSLCertVerificationError)
-        result.update(outcome="certificate-error" if certificate_error else "error",
-                      passed=reject and certificate_error,
-                      error_type=type(cause).__name__, error=str(cause))
+        result.update(
+            outcome="certificate-error" if certificate_error else "error",
+            passed=reject and certificate_error,
+            error_type=type(cause).__name__,
+            error=str(cause),
+        )
         if certificate_error:
             result.update(verify_code=cause.verify_code, verify_message=cause.verify_message)
     return result
@@ -66,10 +80,17 @@ def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("report", type=Path)
     options = parser.parse_args(argv)
-    report = {"version": __version__, "at": datetime.now(UTC).isoformat(),
-              "executable": sys.executable, "frozen": bool(getattr(sys, "frozen", False)),
-              "python": sys.version, "openssl": ssl.OPENSSL_VERSION,
-              "certifi": certifi.__version__, "results": [], "passed": False}
+    report = {
+        "version": __version__,
+        "at": datetime.now(UTC).isoformat(),
+        "executable": sys.executable,
+        "frozen": bool(getattr(sys, "frozen", False)),
+        "python": sys.version,
+        "openssl": ssl.OPENSSL_VERSION,
+        "certifi": certifi.__version__,
+        "results": [],
+        "passed": False,
+    }
     try:
         from PySide6.QtCore import QCoreApplication
 
@@ -91,13 +112,23 @@ def main(argv: list[str]) -> int:
             raise ValueError("Metadata and downloads use different transports")
         report["composition"] = "Updates.create: shared feed and stager transport"
         bundle = Path(certifi.where())
-        report.update(ca_file=str(bundle), ca_sha256=hashlib.sha256(bundle.read_bytes()).hexdigest(),
-                      verify_mode=transport._context.verify_mode,
-                      check_hostname=transport._context.check_hostname)
-        cases = [(method, f"https://{host}/", True) for host in INCIDENT_HOSTS
-                 for method in ("get_text", "get_json", "download")]
-        cases += [("get_text", "https://example.com/", False), ("get_json", API, False),
-                  ("get_text", CHECKSUMS, False), ("download", CHECKSUMS, False)]
+        report.update(
+            ca_file=str(bundle),
+            ca_sha256=hashlib.sha256(bundle.read_bytes()).hexdigest(),
+            verify_mode=transport._context.verify_mode,
+            check_hostname=transport._context.check_hostname,
+        )
+        cases = [
+            (method, f"https://{host}/", True)
+            for host in INCIDENT_HOSTS
+            for method in ("get_text", "get_json", "download")
+        ]
+        cases += [
+            ("get_text", "https://example.com/", False),
+            ("get_json", API, False),
+            ("get_text", CHECKSUMS, False),
+            ("download", CHECKSUMS, False),
+        ]
         with ThreadPoolExecutor(max_workers=4) as workers:
             report["results"] = list(workers.map(lambda case: check(transport, *case), cases))
         report["passed"] = all(result["passed"] for result in report["results"])

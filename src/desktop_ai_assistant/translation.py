@@ -1,3 +1,4 @@
+import contextlib
 import copy
 import threading
 
@@ -9,14 +10,20 @@ from .clipboard import source_from_mime
 from .text import EXPLAIN, LANGUAGES, READER_ACTIONS, SOURCES, clean_markdown
 
 FORMS = {"plain": "plain", "markdown": "markdown", "image": "markdown"}
-IMAGES = {"selection": "Image from the selection", "region": "Image from the screen region", "clipboard": "Image from the clipboard"}
+IMAGES = {
+    "selection": "Image from the selection",
+    "region": "Image from the screen region",
+    "clipboard": "Image from the clipboard",
+}
 
 
 def render_html(text, form):
     document = QTextDocument()
     if form == "markdown":
         features = QTextDocument.MarkdownFeature
-        document.setMarkdown(clean_markdown(text), features.MarkdownDialectGitHub | features.MarkdownNoHTML)
+        document.setMarkdown(
+            clean_markdown(text), features.MarkdownDialectGitHub | features.MarkdownNoHTML
+        )
     elif form == "plain":
         document.setPlainText(text)
     else:
@@ -28,10 +35,11 @@ def render_html(text, form):
 def reader_size(parts, note, area):
     documents, font = [QTextDocument() for _ in parts], QFont(QGuiApplication.font())
     font.setPixelSize(14)
-    for document, html in zip(documents, parts):
+    for document, html in zip(documents, parts, strict=True):
         document.setDefaultFont(font)
         document.setHtml(html)
-    # The window adds margins, padding and the scroll bar around the text, and the title, note, question and button rows.
+    # The window adds margins, padding and the scroll bar around the text, and the title, note,
+    # question and button rows.
     width = max(480, min(int(area.width() * 0.6), max(int(x.idealWidth()) for x in documents) + 72))
     for document in documents:
         document.setTextWidth(width - 72)
@@ -84,7 +92,13 @@ class Translator(QObject):
         self._operation, self._region_operation = "translate", "translate"
         self._state, self._error, self._note = "idle", "", ""
         self._result_text, self._result_html, self._source_html = "", "", ""
-        self._job, self._original, self._conversation, self._pending, self._ask_error = "", "", [], "", ""
+        self._job, self._original, self._conversation, self._pending, self._ask_error = (
+            "",
+            "",
+            [],
+            "",
+            "",
+        )
         self._ask_thread, self._ask_cancel = None, threading.Event()
         self._read.connect(self._on_read, Qt.QueuedConnection)
         self._done.connect(self._on_done, Qt.QueuedConnection)
@@ -118,14 +132,22 @@ class Translator(QObject):
     def title(self):
         if self._settings is None:
             return ""
-        title = f"{READER_ACTIONS[self._operation]['title']} {LANGUAGES[self._settings['nativeLanguage']][0]} · {SOURCES[self._kind]}"
-        return title + " · " + self._source["origin"] if self._kind == "selection" and self._source else title
+        action_title = READER_ACTIONS[self._operation]["title"]
+        language_code = LANGUAGES[self._settings["nativeLanguage"]][0]
+        title = f"{action_title} {language_code} · {SOURCES[self._kind]}"
+        return (
+            title + " · " + self._source["origin"]
+            if self._kind == "selection" and self._source
+            else title
+        )
 
     @Property(str, notify=changed)
     def preview(self):
         if self._source is None:
             return ""
-        return IMAGES[self._kind] if self._source["format"] == "image" else self._source["text"][:2000]
+        return (
+            IMAGES[self._kind] if self._source["format"] == "image" else self._source["text"][:2000]
+        )
 
     @Property(str, notify=changed)
     def resultHtml(self):
@@ -162,7 +184,10 @@ class Translator(QObject):
     @Property(str, notify=changed)
     def conversationHtml(self):
         label = {EXPLAIN: "Explain"}
-        entries = [f"**Q:** {label.get(x['question'], x['question'])}\n\n{x['answer']}" for x in self._conversation]
+        entries = [
+            f"**Q:** {label.get(x['question'], x['question'])}\n\n{x['answer']}"
+            for x in self._conversation
+        ]
         if self._pending:
             entries.append(f"**Q:** {label.get(self._pending, self._pending)}\n\n_…_")
         return render_html("\n\n---\n\n".join(entries), "markdown") if entries else ""
@@ -175,7 +200,12 @@ class Translator(QObject):
             self._begin(settings, kind, target, None, operation)
         elif kind == "clipboard":
             try:
-                source = source_from_mime(QGuiApplication.clipboard().mimeData(), kind, "Clipboard", "The clipboard has no text")
+                source = source_from_mime(
+                    QGuiApplication.clipboard().mimeData(),
+                    kind,
+                    "Clipboard",
+                    "The clipboard has no text",
+                )
             except RuntimeError as error:
                 self.notice.emit(str(error))
                 return
@@ -188,8 +218,19 @@ class Translator(QObject):
             raise ValueError("Unknown translation source")
 
     def region_picked(self, png):
-        self._begin(self._region_settings, "region", None,
-                    {"kind": "region", "format": "image", "text": "", "image": png, "origin": "Screen region"}, self._region_operation)
+        self._begin(
+            self._region_settings,
+            "region",
+            None,
+            {
+                "kind": "region",
+                "format": "image",
+                "text": "",
+                "image": png,
+                "origin": "Screen region",
+            },
+            self._region_operation,
+        )
 
     def _begin(self, settings, kind, target, source, operation):
         self._cancel.set()
@@ -198,10 +239,19 @@ class Translator(QObject):
         self._settings, self._kind, self._source, self._note = settings, kind, source, ""
         self._operation = operation
         self._ask_cancel.set()
-        self._job, self._original, self._conversation, self._pending, self._ask_error = "", "", [], "", ""
+        self._job, self._original, self._conversation, self._pending, self._ask_error = (
+            "",
+            "",
+            [],
+            "",
+            "",
+        )
         self._set("reading" if source is None else READER_ACTIONS[operation]["state"])
-        self._thread = threading.Thread(target=self._run, daemon=True,
-                                        args=(self._generation, settings, target, source, self._cancel, previous, operation))
+        self._thread = threading.Thread(
+            target=self._run,
+            daemon=True,
+            args=(self._generation, settings, target, source, self._cancel, previous, operation),
+        )
         self._thread.start()
 
     def _run(self, generation, settings, target, source, cancel, previous, operation):
@@ -213,20 +263,35 @@ class Translator(QObject):
                     raise providers.Cancelled("Cancelled")
                 self._read.emit(generation, source)
             if previous:
-                # One CLI per lane: the cancelled run ends within about 3 s, and the GUI thread never waits for it.
+                # One CLI per lane: the cancelled run ends within about 3 s, and the GUI thread
+                # never waits for it.
                 previous.join()
             if cancel.is_set():
                 raise providers.Cancelled("Cancelled")
-            job = self.history.create({"action": operation + "_" + source["kind"], "source": source["origin"], "original": source["text"],
-                                       "format": source["format"], "language": settings["nativeLanguage"], "provider": settings["provider"],
-                                       "model": settings["models"][settings["provider"]], "rules": settings["rules"][operation]})
+            job = self.history.create(
+                {
+                    "action": operation + "_" + source["kind"],
+                    "source": source["origin"],
+                    "original": source["text"],
+                    "format": source["format"],
+                    "language": settings["nativeLanguage"],
+                    "provider": settings["provider"],
+                    "model": settings["models"][settings["provider"]],
+                    "rules": settings["rules"][operation],
+                }
+            )
             if operation == "translate":
                 result = providers.translate(settings, source, cancel)
             elif operation == "explain":
                 result = providers.explain(settings, source, cancel)
             else:
                 raise ValueError("Unknown reader action")
-            self.history.update(job, READER_ACTIONS[operation]["status"], original=result["source"], result=result["text"])
+            self.history.update(
+                job,
+                READER_ACTIONS[operation]["status"],
+                original=result["source"],
+                result=result["text"],
+            )
             self._done.emit(generation, "done", {**result, "job": job})
         except providers.Cancelled:
             if job:
@@ -251,10 +316,24 @@ class Translator(QObject):
         if outcome == "done":
             source_form = FORMS[self._source["format"]]
             form = "markdown" if self._operation == "explain" else source_form
-            self._result_text, self._job, self._original = payload["text"], payload["job"], payload["source"]
-            self._result_html, self._source_html = render_html(payload["text"], form), render_html(payload["source"], source_form)
-            same = self._operation == "translate" and payload["text"].strip() == payload["source"].strip()
-            self._note = payload["warning"] or (f"The text is already in {LANGUAGES[self._settings['nativeLanguage']][1]}" if same else "")
+            self._result_text, self._job, self._original = (
+                payload["text"],
+                payload["job"],
+                payload["source"],
+            )
+            self._result_html, self._source_html = (
+                render_html(payload["text"], form),
+                render_html(payload["source"], source_form),
+            )
+            same = (
+                self._operation == "translate"
+                and payload["text"].strip() == payload["source"].strip()
+            )
+            self._note = payload["warning"] or (
+                f"The text is already in {LANGUAGES[self._settings['nativeLanguage']][1]}"
+                if same
+                else ""
+            )
             self._set("done")
             self.opened.emit()
         elif outcome == "failed":
@@ -283,9 +362,19 @@ class Translator(QObject):
         self._ask_cancel = threading.Event()
         self._pending, self._ask_error = question.strip(), ""
         self.changed.emit()
-        self._ask_thread = threading.Thread(target=self._ask_run, daemon=True, args=(
-            self._generation, copy.deepcopy(self._settings), self._original, self._result_text,
-            copy.deepcopy(self._conversation), self._pending, self._ask_cancel))
+        self._ask_thread = threading.Thread(
+            target=self._ask_run,
+            daemon=True,
+            args=(
+                self._generation,
+                copy.deepcopy(self._settings),
+                self._original,
+                self._result_text,
+                copy.deepcopy(self._conversation),
+                self._pending,
+                self._ask_cancel,
+            ),
+        )
         self._ask_thread.start()
 
     @Slot()
@@ -294,7 +383,12 @@ class Translator(QObject):
 
     def _ask_run(self, generation, settings, original, translation, conversation, question, cancel):
         try:
-            self._answer.emit(generation, question, providers.answer(settings, original, translation, conversation, question, cancel), True)
+            self._answer.emit(
+                generation,
+                question,
+                providers.answer(settings, original, translation, conversation, question, cancel),
+                True,
+            )
         except providers.Cancelled:
             self._answer.emit(generation, question, "", False)
         except Exception as error:
@@ -307,10 +401,13 @@ class Translator(QObject):
         self._pending = ""
         if ok:
             self._conversation.append({"question": question, "answer": text})
-            try:
-                self.history.update(self._job, READER_ACTIONS[self._operation]["status"], conversation=self._conversation)
-            except ValueError:
-                pass  # The entry expired or History was cleared; the answer still shows.
+            # The entry expired or History was cleared; the answer still shows.
+            with contextlib.suppress(ValueError):
+                self.history.update(
+                    self._job,
+                    READER_ACTIONS[self._operation]["status"],
+                    conversation=self._conversation,
+                )
         else:
             self._ask_error = text
         self.changed.emit()
@@ -319,7 +416,9 @@ class Translator(QObject):
     @Slot()
     def retry(self):
         if self.canRetry:
-            self._begin(copy.deepcopy(self.config.value), self._kind, None, self._source, self._operation)
+            self._begin(
+                copy.deepcopy(self.config.value), self._kind, None, self._source, self._operation
+            )
 
     @Slot()
     def closed(self):

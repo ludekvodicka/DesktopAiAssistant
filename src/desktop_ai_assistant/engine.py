@@ -57,8 +57,18 @@ class Engine:
                 snapshot = self.browser.capture(target)
                 if not same_target(target):
                     raise TextAccessDenied("The original window is no longer active")
-                text = html.unescape(TAGS.sub("", snapshot["text"])) if snapshot.get("rich") else snapshot["text"]
-                return {"kind": "selection", "format": "plain", "text": text, "image": None, "origin": target["process"]}
+                text = (
+                    html.unescape(TAGS.sub("", snapshot["text"]))
+                    if snapshot.get("rich")
+                    else snapshot["text"]
+                )
+                return {
+                    "kind": "selection",
+                    "format": "plain",
+                    "text": text,
+                    "image": None,
+                    "origin": target["process"],
+                }
             except TextAccessDenied:
                 raise
             except (RuntimeError, TimeoutError):
@@ -102,16 +112,31 @@ class Engine:
             snapshot["start"] = snapshot.get("selectionStart", snapshot.get("start", 0))
             snapshot["end"] = snapshot.get("selectionEnd", snapshot.get("end", 0))
             snapshot["insert"] = True
-        job = self.history.create({"action": action, "via": via, "source": target["process"], "original": snapshot["text"], "snapshot": snapshot,
-                                   "provider": self.config.value["provider"], "rulesVersion": 1, "language": self.config.value["nativeLanguage"],
-                                   "rules": self.config.value["rules"].get(action, ""), "model": self.config.value["models"][self.config.value["provider"]]})
+        job = self.history.create(
+            {
+                "action": action,
+                "via": via,
+                "source": target["process"],
+                "original": snapshot["text"],
+                "snapshot": snapshot,
+                "provider": self.config.value["provider"],
+                "rulesVersion": 1,
+                "language": self.config.value["nativeLanguage"],
+                "rules": self.config.value["rules"].get(action, ""),
+                "model": self.config.value["models"][self.config.value["provider"]],
+            }
+        )
         try:
             if literal is None:
                 self.progress("Editing with " + self.config.value["provider"] + "…")
-                result = providers.transform(self.config.value, action, snapshot["text"], self.cancel)
+                result = providers.transform(
+                    self.config.value, action, snapshot["text"], self.cancel
+                )
             else:
                 if snapshot.get("rich"):
-                    raise RuntimeError("Snippet insertion into rich text is not enabled. Use a plain text field.")
+                    raise RuntimeError(
+                        "Snippet insertion into rich text is not enabled. Use a plain text field."
+                    )
                 result = literal
             self.history.update(job, "ready", result=result)
             if self.cancel.is_set():
@@ -124,7 +149,10 @@ class Engine:
             after = self.apply(snapshot, result, tick)
             if after.get("deferred"):
                 self.waiting_for_editor = True
-                reason = "Result ready. Return to the original unchanged field for insertion, or stop the action."
+                reason = (
+                    "Result ready. Return to the original unchanged field for insertion, "
+                    "or stop the action."
+                )
                 self.history.update(job, "ready", error=reason)
                 self.progress(reason)
                 while after.get("deferred"):
@@ -143,7 +171,14 @@ class Engine:
             self.waiting_for_editor = False
             warning = after.get("clipboardWarning", "")
             self.history.update(job, "applied", after=after, error=warning)
-            self.progress(warning or ("Text updated in the original editor. Original saved in History." if after.get("background") else "Text updated. Original saved in History."))
+            self.progress(
+                warning
+                or (
+                    "Text updated in the original editor. Original saved in History."
+                    if after.get("background")
+                    else "Text updated. Original saved in History."
+                )
+            )
             return True
         except providers.Cancelled:
             self.history.update(job, "cancelled")
@@ -165,7 +200,10 @@ class Engine:
             if not same_target(target):
                 raise RuntimeError("The original window is no longer active")
             self.progress("Copying the selection…")
-            text, source = self.windows.copy_selection(target, plain=True)["text"], target["process"]
+            text, source = (
+                self.windows.copy_selection(target, plain=True)["text"],
+                target["process"],
+            )
             # The monitor can still be counting the copy shortcut.
             tick = self.windows.input_tick()
             for _ in range(6):
@@ -174,9 +212,19 @@ class Engine:
                 tick = self.windows.input_tick()
         else:
             raise ValueError("Unknown text source")
-        job = self.history.create({"action": action, "via": via, "source": source, "original": text,
-                                   "provider": self.config.value["provider"], "rulesVersion": 1, "language": self.config.value["nativeLanguage"],
-                                   "rules": self.config.value["rules"].get(action, ""), "model": self.config.value["models"][self.config.value["provider"]]})
+        job = self.history.create(
+            {
+                "action": action,
+                "via": via,
+                "source": source,
+                "original": text,
+                "provider": self.config.value["provider"],
+                "rulesVersion": 1,
+                "language": self.config.value["nativeLanguage"],
+                "rules": self.config.value["rules"].get(action, ""),
+                "model": self.config.value["models"][self.config.value["provider"]],
+            }
+        )
         try:
             self.progress("Editing with " + self.config.value["provider"] + "…")
             result = providers.transform(self.config.value, action, text, self.cancel)
@@ -197,7 +245,10 @@ class Engine:
                     # The selection cannot be verified without an adapter, so the user pastes it.
                     self.windows.write_clipboard(result)
                     self.history.update(job, "copied", error=str(error))
-                    self.progress(f"{str(error).rstrip('.')}, so the text was not pasted. The result is in the clipboard; paste it with Ctrl+V.")
+                    self.progress(
+                        f"{str(error).rstrip('.')}, so the text was not pasted. "
+                        "The result is in the clipboard; paste it with Ctrl+V."
+                    )
                     return True
                 self.history.update(job, "pasted")
                 self.progress("Text pasted. Original saved in History.")
@@ -219,14 +270,29 @@ class Engine:
             if not cli.is_file() or not directory.is_dir():
                 raise RuntimeError("Choose the Jamat CLI and project directory in Settings first")
             import shutil
+
             node = shutil.which("node.exe")
             if not node:
                 raise RuntimeError("Node.js is required for the Jamat CLI")
             args = [node, str(cli)]
             if settings["controller"]:
-                args += ["--config-identity", settings["controller"], "--channel", settings["channel"]]
-            args += ["sessions", "create", "--directory", str(directory), "--title", "New session", "--open-tab"]
+                args += [
+                    "--config-identity",
+                    settings["controller"],
+                    "--channel",
+                    settings["channel"],
+                ]
+            args += [
+                "sessions",
+                "create",
+                "--directory",
+                str(directory),
+                "--title",
+                "New session",
+                "--open-tab",
+            ]
             import json
+
             reply = json.loads(providers.run_process(args, self.cancel, timeout=20))
             if not reply.get("ok"):
                 raise RuntimeError("Jamat: " + str(reply.get("error", reply)))
@@ -235,13 +301,17 @@ class Engine:
 
     def macro(self, macro_id, target):
         macro = next(x for x in self.config.value["macros"] if x["id"] == macro_id)
-        job = self.history.create({"action": macro["name"], "source": target["process"], "original": "", "steps": []})
+        job = self.history.create(
+            {"action": macro["name"], "source": target["process"], "original": "", "steps": []}
+        )
         completed = []
         try:
             for index, step in enumerate(macro["steps"]):
                 if self.cancel.is_set():
                     raise providers.Cancelled("Cancelled")
-                self.progress(f"{macro['name']} · {index + 1}/{len(macro['steps'])} · {step['type']}")
+                self.progress(
+                    f"{macro['name']} · {index + 1}/{len(macro['steps'])} · {step['type']}"
+                )
                 kind, value = step["type"], step["value"]
                 if kind == "activate":
                     target = activate(value, self.cancel)
@@ -258,7 +328,9 @@ class Engine:
                     self.app_command(value)
                 elif kind in ("keys", "text", "ai"):
                     if not same_target(target):
-                        raise RuntimeError("The macro target changed. Use an explicit Activate step.")
+                        raise RuntimeError(
+                            "The macro target changed. Use an explicit Activate step."
+                        )
                     if kind == "keys":
                         send_keys(value, target)
                     elif kind == "text":
@@ -276,7 +348,12 @@ class Engine:
             self.history.update(job, "completed")
             self.progress("Macro completed")
         except Exception as error:
-            self.history.update(job, "cancelled" if self.cancel.is_set() else "failed", steps=completed, error=str(error))
+            self.history.update(
+                job,
+                "cancelled" if self.cancel.is_set() else "failed",
+                steps=completed,
+                error=str(error),
+            )
             raise
 
     def restore(self, job):
@@ -292,7 +369,9 @@ class Engine:
         elif after["kind"] == "windows":
             current = self.windows.capture(after["target"])
             if current["element"] != after["element"] or current["full"] != after["full"]:
-                raise RuntimeError("The editor changed since this result. Original is available for copying.")
+                raise RuntimeError(
+                    "The editor changed since this result. Original is available for copying."
+                )
             current.update(start=0, end=len(current["full"]), restoreWhole=True)
             self.windows.apply(current, entry["snapshot"]["full"])
         else:

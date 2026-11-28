@@ -32,7 +32,9 @@ def send_key(extra):
 
 
 def left_click():
-    events = [Input(0, InputUnion(mi=MouseInput(0, 0, 0, flags, 0, 0))) for flags in (0x0002, 0x0004)]
+    events = [
+        Input(0, InputUnion(mi=MouseInput(0, 0, 0, flags, 0, 0))) for flags in (0x0002, 0x0004)
+    ]
     try:
         send(*events)
     except Exception:
@@ -55,15 +57,27 @@ def effect(monitor, action, expected):
 
 def test_real_input_ignores_motion_and_own_keys_but_detects_user_actions():
     # Plain STATIC text is skipped by WindowFromPoint; SS_NOTIFY makes this an owned click target.
-    window = win32gui.CreateWindowEx(win32con.WS_EX_TOPMOST | win32con.WS_EX_NOACTIVATE,
-                                   "STATIC", "Owned input monitor test",
-                                   win32con.WS_POPUP | win32con.WS_VISIBLE | win32con.SS_NOTIFY,
-                                   50, 50, 300, 180, 0, 0, 0, None)
+    window = win32gui.CreateWindowEx(
+        win32con.WS_EX_TOPMOST | win32con.WS_EX_NOACTIVATE,
+        "STATIC",
+        "Owned input monitor test",
+        win32con.WS_POPUP | win32con.WS_VISIBLE | win32con.SS_NOTIFY,
+        50,
+        50,
+        300,
+        180,
+        0,
+        0,
+        0,
+        None,
+    )
     cursor = win32gui.GetCursorPos()
     monitor = None
     try:
         monitor = InputMonitor()
-        assert effect(monitor, lambda: send(Input(0, InputUnion(mi=MouseInput(5, 5, 0, 0x0001, 0, 0)))), 0) == (0, 0)
+        assert effect(
+            monitor, lambda: send(Input(0, InputUnion(mi=MouseInput(5, 5, 0, 0x0001, 0, 0)))), 0
+        ) == (0, 0)
         assert effect(monitor, lambda: send_key(INPUT_MARKER), 0) == (0, 0)
         assert effect(monitor, lambda: send_key(0), 1) == (1, 0)
         point = win32gui.ClientToScreen(window, (100, 80))

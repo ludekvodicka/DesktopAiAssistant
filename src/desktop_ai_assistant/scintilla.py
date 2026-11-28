@@ -10,8 +10,20 @@ kernel32.OpenProcess.restype = W.HANDLE
 kernel32.VirtualAllocEx.argtypes = [W.HANDLE, C.c_void_p, C.c_size_t, W.DWORD, W.DWORD]
 kernel32.VirtualAllocEx.restype = C.c_void_p
 kernel32.VirtualFreeEx.argtypes = [W.HANDLE, C.c_void_p, C.c_size_t, W.DWORD]
-kernel32.ReadProcessMemory.argtypes = [W.HANDLE, C.c_void_p, C.c_void_p, C.c_size_t, C.POINTER(C.c_size_t)]
-kernel32.WriteProcessMemory.argtypes = [W.HANDLE, C.c_void_p, C.c_void_p, C.c_size_t, C.POINTER(C.c_size_t)]
+kernel32.ReadProcessMemory.argtypes = [
+    W.HANDLE,
+    C.c_void_p,
+    C.c_void_p,
+    C.c_size_t,
+    C.POINTER(C.c_size_t),
+]
+kernel32.WriteProcessMemory.argtypes = [
+    W.HANDLE,
+    C.c_void_p,
+    C.c_void_p,
+    C.c_size_t,
+    C.POINTER(C.c_size_t),
+]
 kernel32.CloseHandle.argtypes = [W.HANDLE]
 
 GETLENGTH, GETTEXT, GETCODEPAGE, GETREADONLY = 2006, 2182, 2137, 2140
@@ -20,7 +32,10 @@ SETTARGETSTART, SETTARGETEND, REPLACETARGET = 2190, 2192, 2194
 
 
 class Scintilla:
-    """Scintilla exposes no UI Automation text, and its messages take pointers into the editor process."""
+    """Scintilla exposes no UI Automation text, and its messages take pointers into the
+    editor process.
+    """
+
     hwnd: int
     message: object
     process: int
@@ -60,7 +75,8 @@ class Scintilla:
         if length > 800000:
             raise RuntimeError("This field is too large")
         data = C.create_string_buffer(length + 2)
-        # Scintilla 5 writes length bytes plus a terminator, older versions length - 1 plus a terminator.
+        # Scintilla 5 writes length bytes plus a terminator, older versions length - 1 plus a
+        # terminator.
         with self.remote(length + 2) as address:
             self.send(GETTEXT, length + 1, address)
             if not kernel32.ReadProcessMemory(self.process, address, data, length, None):
@@ -79,8 +95,11 @@ class Scintilla:
         try:
             data = text.encode(encoding)
         except UnicodeEncodeError:
-            raise RuntimeError("The document encoding cannot store the result; result kept in History") from None
-        # The target range replaces text without moving the user's selection, so a background write is safe.
+            raise RuntimeError(
+                "The document encoding cannot store the result; result kept in History"
+            ) from None
+        # The target range replaces text without moving the user's selection, so a background
+        # write is safe.
         with self.remote(len(data) + 1) as address:
             if not kernel32.WriteProcessMemory(self.process, address, data, len(data), None):
                 raise RuntimeError("Could not write into the editor")

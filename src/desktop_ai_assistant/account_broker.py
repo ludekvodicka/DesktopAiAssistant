@@ -34,17 +34,27 @@ def ask(command, caller, purpose, cancel):
     if not isinstance(value, dict) or value.get("brokerVersion") != 1:
         return None, "unreadable answer"
     env, account, reuse = value.get("env"), value.get("account"), value.get("reuseSeconds")
-    if (not isinstance(env, dict) or not isinstance(env.get("set"), dict) or not isinstance(env.get("unset"), list)
-            or any(not isinstance(k, str) or not isinstance(v, str) for k, v in env["set"].items())
-            or any(not isinstance(x, str) for x in env["unset"])
-            or not isinstance(account, dict) or not isinstance(account.get("label"), str)
-            or isinstance(reuse, bool) or not isinstance(reuse, (int, float)) or reuse < 0):
+    if (
+        not isinstance(env, dict)
+        or not isinstance(env.get("set"), dict)
+        or not isinstance(env.get("unset"), list)
+        or any(not isinstance(k, str) or not isinstance(v, str) for k, v in env["set"].items())
+        or any(not isinstance(x, str) for x in env["unset"])
+        or not isinstance(account, dict)
+        or not isinstance(account.get("label"), str)
+        or isinstance(reuse, bool)
+        or not isinstance(reuse, (int, float))
+        or reuse < 0
+    ):
         return None, "unreadable answer"
     return value, None
 
 
 def answer(command, caller, purpose, cancel):
-    """The broker contract of Jamat docs/architecture/account-broker.md: None means run unchanged."""
+    """The broker contract of Jamat docs/architecture/account-broker.md.
+
+    None means run unchanged.
+    """
     global last_line
     if not command.strip():
         return None
@@ -55,7 +65,11 @@ def answer(command, caller, purpose, cancel):
     value, cause = ask(command, caller, purpose, cancel)
     if value:
         cache[key] = (value, time.monotonic() + value["reuseSeconds"])
-    line = f"account broker: {value['account']['label']}" if value else f"account broker: no answer ({cause})"
+    line = (
+        f"account broker: {value['account']['label']}"
+        if value
+        else f"account broker: no answer ({cause})"
+    )
     if line != last_line:
         # The app configures no logging handler, so only a warning reaches the console.
         log.warning(line)
@@ -80,14 +94,26 @@ def prepare(env, command, caller, purpose, cancel):
 
 
 def report(report_command, result_json):
-    """Hands one run's result JSON to the report command on stdin; never raises, logs a failure once."""
+    """Hands one run's result JSON to the report command on stdin.
+
+    Never raises; logs a failure once.
+    """
     global last_line
     try:
-        output = providers.run_process(report_command, threading.Event(), input_text=result_json, timeout=TIMEOUT, shell=True)
+        output = providers.run_process(
+            report_command, threading.Event(), input_text=result_json, timeout=TIMEOUT, shell=True
+        )
         doc = json.loads(output)
         value = doc.get("value") if isinstance(doc, dict) and doc.get("ok") is True else None
-        cause = None if isinstance(value, dict) and value.get("recorded") is True else (
-            f"not recorded ({value.get('reason')})" if isinstance(value, dict) else "unreadable answer")
+        cause = (
+            None
+            if isinstance(value, dict) and value.get("recorded") is True
+            else (
+                f"not recorded ({value.get('reason')})"
+                if isinstance(value, dict)
+                else "unreadable answer"
+            )
+        )
     except TimeoutError:
         cause = f"no reply within {TIMEOUT} s"
     except ValueError:

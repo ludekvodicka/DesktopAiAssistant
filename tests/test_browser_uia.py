@@ -9,13 +9,17 @@ import win32process
 from desktop_ai_assistant import windows_text
 from desktop_ai_assistant.text import TextAccessDenied
 
-pytestmark = pytest.mark.skipif(not os.environ.get("DESKTOP_AI_UIA_BROWSER_HWND"), reason="needs the owned browser UIA fixture window")
+pytestmark = pytest.mark.skipif(
+    not os.environ.get("DESKTOP_AI_UIA_BROWSER_HWND"),
+    reason="needs the owned browser UIA fixture window",
+)
 
 
 def fixture_worker(connection, revision):
     import comtypes.client
 
     from desktop_ai_assistant import clipboard
+
     state = {}
 
     class Requests:
@@ -44,7 +48,9 @@ def fixture_worker(connection, revision):
             assert element, "Fixture control not found"
             if state["target"]["fixtureId"] not in ("RootWebArea", "password"):
                 module = comtypes.client.GetModule("UIAutomationCore.dll")
-                pattern = element.GetCurrentPattern(10014).QueryInterface(module.IUIAutomationTextPattern)
+                pattern = element.GetCurrentPattern(10014).QueryInterface(
+                    module.IUIAutomationTextPattern
+                )
                 part = "only" if state["target"]["fixtureId"] == "readonly" else "world"
                 pattern.DocumentRange.FindText(part, False, False).Select()
             return element
@@ -57,7 +63,9 @@ def fixture_worker(connection, revision):
     windows_text.same_target = lambda target: state.get("op") in ("capture", "read_selection")
 
     def no_input(*args):
-        raise AssertionError("Reading and deferred insertion must not touch the clipboard or keyboard")
+        raise AssertionError(
+            "Reading and deferred insertion must not touch the clipboard or keyboard"
+        )
 
     clipboard.Clipboard.replace = no_input
     clipboard.Clipboard.backup = no_input
@@ -70,16 +78,31 @@ def test_browser_uia_worker_reads_real_controls_and_defers_plain_insertion(monke
     assert win32gui.GetWindowText(hwnd).startswith("Desktop AI UIA fixture")
     _, pid = win32process.GetWindowThreadProcessId(hwnd)
     process = psutil.Process(pid)
-    target = {"hwnd": hwnd, "pid": pid, "started": process.create_time(), "process": process.name(), "title": win32gui.GetWindowText(hwnd)}
+    target = {
+        "hwnd": hwnd,
+        "pid": pid,
+        "started": process.create_time(),
+        "process": process.name(),
+        "title": win32gui.GetWindowText(hwnd),
+    }
     monkeypatch.setattr(windows_text, "_worker", fixture_worker)
     adapter = windows_text.WindowsText()
     try:
-        for identifier, expected in (("RootWebArea", "Selected page content"), ("single", "world"), ("multi", "world"), ("rich", "world"), ("readonly", "only")):
+        for identifier, expected in (
+            ("RootWebArea", "Selected page content"),
+            ("single", "world"),
+            ("multi", "world"),
+            ("rich", "world"),
+            ("readonly", "only"),
+        ):
             target["fixtureId"] = identifier
             assert adapter.read_selection(target)["text"] == expected
             if identifier in ("single", "multi", "rich"):
                 snapshot = adapter.capture(target)
-                assert snapshot["text"] == "world" and (snapshot["start"], snapshot["end"]) == (6, 11)
+                assert snapshot["text"] == "world" and (snapshot["start"], snapshot["end"]) == (
+                    6,
+                    11,
+                )
                 snapshot["foregroundOnly"] = True
                 assert adapter.read_selection({**target, "fixtureId": "readonly"})["text"] == "only"
                 assert adapter.apply(snapshot, "Earth", allow_background=True) == {"deferred": True}
@@ -95,11 +118,15 @@ def test_browser_uia_worker_reads_real_controls_and_defers_plain_insertion(monke
         adapter.close()
 
 
-@pytest.mark.skipif(os.environ.get("DESKTOP_AI_LIVE_TESTS") != "1", reason="needs an interactive desktop for the owned fixture paste")
+@pytest.mark.skipif(
+    os.environ.get("DESKTOP_AI_LIVE_TESTS") != "1",
+    reason="needs an interactive desktop for the owned fixture paste",
+)
 def test_browser_uia_verifies_foreground_paste_into_owned_fields():
     import comtypes.client
 
     from desktop_ai_assistant.winapi import foreground
+
     hwnd = int(os.environ["DESKTOP_AI_UIA_BROWSER_HWND"])
     assert win32gui.GetWindowText(hwnd).startswith("Desktop AI UIA fixture")
     module = comtypes.client.GetModule("UIAutomationCore.dll")
@@ -108,14 +135,19 @@ def test_browser_uia_verifies_foreground_paste_into_owned_fields():
     try:
         win32gui.SetForegroundWindow(hwnd)
     except win32gui.error:
-        pytest.skip("Windows refused fixture activation; activate the isolated browser before running the live paste test")
+        pytest.skip(
+            "Windows refused fixture activation; "
+            "activate the isolated browser before running the live paste test"
+        )
     assert foreground()["hwnd"] == hwnd
     adapter = windows_text.WindowsText()
     try:
         for identifier in ("single", "multi", "rich"):
             element = root.FindFirst(4, automation.CreatePropertyCondition(30011, identifier))
             element.SetFocus()
-            pattern = element.GetCurrentPattern(10014).QueryInterface(module.IUIAutomationTextPattern)
+            pattern = element.GetCurrentPattern(10014).QueryInterface(
+                module.IUIAutomationTextPattern
+            )
             pattern.DocumentRange.FindText("world", False, False).Select()
             target = foreground()
             assert target["hwnd"] == hwnd

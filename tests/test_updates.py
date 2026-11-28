@@ -4,6 +4,7 @@ The update logic itself is tested with the shared member; these tests cover what
 application adds around it.
 """
 
+import contextlib
 import copy
 import json
 import re
@@ -68,11 +69,15 @@ ROOT = Path(__file__).resolve().parents[1]
 NEW = "9.9.0"
 RELEASE = UpdateRelease(NEW, None, None, None)
 TOP = "DemoApp"
-PACKAGE = zip_bytes({
-    f"{TOP}/DemoApp.exe": b"new app",
-    f"{TOP}/DemoHost.exe": b"new helper",
-    f"{TOP}/browser-extension/manifest.json": json.dumps({"name": "demo", "key": "PUBLIC"}).encode(),
-})
+PACKAGE = zip_bytes(
+    {
+        f"{TOP}/DemoApp.exe": b"new app",
+        f"{TOP}/DemoHost.exe": b"new helper",
+        f"{TOP}/browser-extension/manifest.json": json.dumps(
+            {"name": "demo", "key": "PUBLIC"}
+        ).encode(),
+    }
+)
 FILES = with_sums({ZIP_PATTERN.format(version=NEW): PACKAGE})
 
 
@@ -103,12 +108,17 @@ def build(tmp_path: Path, app, busy=lambda: False, installed=None, notified=None
     installer = RecordingInstaller(tmp_path / "updates")
     quits: list[bool] = []
     manager = UpdateManager(
-        running="1.0.0", resolution=UpdateResolution("automatic", "Packaged Windows build."),
+        running="1.0.0",
+        resolution=UpdateResolution("automatic", "Packaged Windows build."),
         target=UpdateTargetFolder(program, ZIP_PATTERN, TOP, "DemoApp.exe", "DemoHost.exe"),
-        host=host, feed=UpdateFeedGithub(OWNER, REPO, transport),
+        host=host,
+        feed=UpdateFeedGithub(OWNER, REPO, transport),
         stager=UpdateStager(transport, tmp_path / "updates", UpdateStage.prepare),
-        installer=installer, release_page=Updates.release_page,
-        on_quit=lambda: quits.append(True), clock=host.clock)
+        installer=installer,
+        release_page=Updates.release_page,
+        on_quit=lambda: quits.append(True),
+        clock=host.clock,
+    )
     updates = Updates(manager, busy, notified or tmp_path / "update-notified.txt", app)
     return updates, manager, host, installer, quits
 
@@ -138,23 +148,32 @@ def run_until(app, done, timeout_ms=5000):
 
 
 class TestTrayEntry:
-    @pytest.mark.parametrize("state,expected", [
-        (UpdateOff("Development run."), ("", False, None)),
-        (UpdateIdle(), ("Check for updates", True, "check")),
-        (UpdateCurrent(1.0), ("Check for updates", True, "check")),
-        (UpdateFailed("offline", None), ("Check for updates", True, "check")),
-        (UpdateAvailable(RELEASE), (f"Version {NEW} available", True, "open_release")),
-        (UpdateChecking(), ("Checking for updates", False, None)),
-        (UpdateDownloading(RELEASE, 41.6, 416, 1000, 10.0), (f"Downloading {NEW} (42%)", False, None)),
-        (UpdateReady(RELEASE), (f"Restart to install {NEW}", True, "install")),
-        (UpdateInstalling(RELEASE), ("Restarting to install", False, None)),
-    ])
+    @pytest.mark.parametrize(
+        "state,expected",
+        [
+            (UpdateOff("Development run."), ("", False, None)),
+            (UpdateIdle(), ("Check for updates", True, "check")),
+            (UpdateCurrent(1.0), ("Check for updates", True, "check")),
+            (UpdateFailed("offline", None), ("Check for updates", True, "check")),
+            (UpdateAvailable(RELEASE), (f"Version {NEW} available", True, "open_release")),
+            (UpdateChecking(), ("Checking for updates", False, None)),
+            (
+                UpdateDownloading(RELEASE, 41.6, 416, 1000, 10.0),
+                (f"Downloading {NEW} (42%)", False, None),
+            ),
+            (UpdateReady(RELEASE), (f"Restart to install {NEW}", True, "install")),
+            (UpdateInstalling(RELEASE), ("Restarting to install", False, None)),
+        ],
+    )
     def test_every_state_has_its_entry(self, state, expected):
         assert Updates.tray_entry(status(state)) == expected
 
     def test_available_without_a_release_page_checks_again(self):
         assert Updates.tray_entry(status(UpdateAvailable(RELEASE), release_page=False)) == (
-            f"Version {NEW} available", True, "check")
+            f"Version {NEW} available",
+            True,
+            "check",
+        )
 
     def test_an_unknown_state_raises(self):
         with pytest.raises(ValueError, match="Unknown update state"):
@@ -162,7 +181,9 @@ class TestTrayEntry:
 
 
 class TestSourceRun:
-    def test_metadata_checksums_and_downloads_share_the_secure_transport(self, app, tmp_path, monkeypatch):
+    def test_metadata_checksums_and_downloads_share_the_secure_transport(
+        self, app, tmp_path, monkeypatch
+    ):
         import desktop_ai_assistant.updates as module
         from desktop_ai_assistant.update_transport import create_update_transport
 
@@ -192,9 +213,11 @@ class TestSourceRun:
 
     def test_release_pages_stay_on_the_public_repository(self):
         assert Updates.release_page("1.2.3") == (
-            "https://github.com/ludekvodicka/DesktopAiAssistant/releases/tag/v1.2.3")
+            "https://github.com/ludekvodicka/DesktopAiAssistant/releases/tag/v1.2.3"
+        )
         assert Updates.release_page(None) == (
-            "https://github.com/ludekvodicka/DesktopAiAssistant/releases/latest")
+            "https://github.com/ludekvodicka/DesktopAiAssistant/releases/latest"
+        )
 
 
 class TestBridge:
@@ -202,8 +225,16 @@ class TestBridge:
         updates, manager, host, installer, quits = build(tmp_path, app)
         changes = []
         updates.changed.connect(lambda: changes.append(updates.text))
-        assert (updates.text, updates.tone, updates.actions) == ("Version 1.0.0", "muted", ["check"])
-        assert (updates.trayText, updates.trayEnabled, updates.trayVisible) == ("Check for updates", True, True)
+        assert (updates.text, updates.tone, updates.actions) == (
+            "Version 1.0.0",
+            "muted",
+            ["check"],
+        )
+        assert (updates.trayText, updates.trayEnabled, updates.trayVisible) == (
+            "Check for updates",
+            True,
+            True,
+        )
         manager.start()
         host.run_jobs()
         host.advance(45)
@@ -217,16 +248,22 @@ class TestBridge:
         assert (updates.trayText, updates.trayEnabled) == (f"Restart to install {NEW}", True)
         assert changes[0] == "Checking for updates" and changes[-1] == f"Version {NEW} ready"
 
-    def test_the_staged_folder_carries_installer_files_and_the_extension_identity(self, app, tmp_path):
+    def test_the_staged_folder_carries_installer_files_and_the_extension_identity(
+        self, app, tmp_path
+    ):
         installed = {
-            f"{TOP}.exe": b"old app", "unins000.exe": b"uninstaller", "unins000.dat": b"file log",
+            f"{TOP}.exe": b"old app",
+            "unins000.exe": b"uninstaller",
+            "unins000.dat": b"file log",
             "browser-extension/manifest.json": json.dumps({"name": "demo"}).encode(),
         }
         ready(tmp_path, app, installed=installed)
         staged = tmp_path / "Programs" / f"{TOP}.staged"
         assert (staged / "unins000.exe").read_bytes() == b"uninstaller"
         assert (staged / "unins000.dat").read_bytes() == b"file log"
-        assert "key" not in json.loads((staged / "browser-extension/manifest.json").read_text("utf-8"))
+        assert "key" not in json.loads(
+            (staged / "browser-extension/manifest.json").read_text("utf-8")
+        )
 
     def test_install_while_busy_is_refused_and_stays_ready(self, app, tmp_path):
         updates, manager, host, installer, quits = ready(tmp_path, app, busy=lambda: True)
@@ -254,14 +291,18 @@ class TestBridge:
         notified = tmp_path / "update-notified.txt"
         # The second run stands for a restart that finds the same release staged again.
         for folder in ("first", "second"):
-            updates, manager, host, installer, quits = build(tmp_path / folder, app, notified=notified)
+            updates, manager, host, installer, quits = build(
+                tmp_path / folder, app, notified=notified
+            )
             updates.balloon.connect(lambda title, message: balloons.append((title, message)))
             manager.start()
             host.run_jobs()
             host.advance(45)
             host.run_jobs()
             assert isinstance(manager.status.state, UpdateReady)
-        assert balloons == [("Update ready", f"Version {NEW} installs on restart or on the next quit.")]
+        assert balloons == [
+            ("Update ready", f"Version {NEW} installs on restart or on the next quit.")
+        ]
         assert notified.read_text("utf-8") == NEW
 
 
@@ -300,9 +341,13 @@ class TestQtUpdateHost:
         host.run_in_background(
             threading.get_ident,
             lambda worker: seen.update(worker=worker, done=threading.get_ident()),
-            lambda error: seen.update(unexpected=error))
-        host.run_in_background(fail, lambda result: seen.update(unexpected=result),
-                               lambda error: seen.update(error=error, failed=threading.get_ident()))
+            lambda error: seen.update(unexpected=error),
+        )
+        host.run_in_background(
+            fail,
+            lambda result: seen.update(unexpected=result),
+            lambda error: seen.update(error=error, failed=threading.get_ident()),
+        )
         run_until(app, lambda: "done" in seen and "failed" in seen)
         assert "unexpected" not in seen
         assert seen["worker"] != gui
@@ -341,16 +386,25 @@ class TestUpdateStage:
 
     def test_uninstaller_files_are_copied(self, tmp_path):
         staged = write_tree(tmp_path / "staged", {"App.exe": b"new"})
-        write_tree(tmp_path / "installed", {"unins000.exe": b"exe", "unins000.dat": b"dat", "other.dat": b"x"})
+        write_tree(
+            tmp_path / "installed",
+            {"unins000.exe": b"exe", "unins000.dat": b"dat", "other.dat": b"x"},
+        )
         UpdateStage.prepare(staged, tmp_path / "installed")
-        assert sorted(path.name for path in staged.iterdir()) == ["App.exe", "unins000.dat", "unins000.exe"]
+        assert sorted(path.name for path in staged.iterdir()) == [
+            "App.exe",
+            "unins000.dat",
+            "unins000.exe",
+        ]
 
     def test_a_portable_folder_is_left_alone(self, tmp_path):
         staged = self.manifest(tmp_path / "staged", {"name": "new", "key": "NEW"})
         (tmp_path / "installed").mkdir()
         UpdateStage.prepare(tmp_path / "staged", tmp_path / "installed")
         assert json.loads(staged.read_text("utf-8")) == {"name": "new", "key": "NEW"}
-        assert sorted(path.name for path in (tmp_path / "staged").iterdir()) == ["browser-extension"]
+        assert sorted(path.name for path in (tmp_path / "staged").iterdir()) == [
+            "browser-extension"
+        ]
 
 
 class TestInstallRegistration:
@@ -359,10 +413,8 @@ class TestInstallRegistration:
         name = rf"Software\DesktopAiAssistantTests\{uuid.uuid4().hex}"
         yield name
         for path in (name, name.rsplit("\\", 1)[0]):
-            try:
+            with contextlib.suppress(OSError):
                 winreg.DeleteKey(winreg.HKEY_CURRENT_USER, path)
-            except OSError:
-                pass
 
     def entry(self, key, location):
         with winreg.CreateKey(winreg.HKEY_CURRENT_USER, key) as handle:
@@ -395,7 +447,9 @@ class TestInstallRegistration:
 
 
 class TestSettings:
-    def test_the_overview_shows_the_update_group_and_the_sidebar_shows_the_version(self, app, tmp_path, monkeypatch):
+    def test_the_overview_shows_the_update_group_and_the_sidebar_shows_the_version(
+        self, app, tmp_path, monkeypatch
+    ):
         monkeypatch.setenv("DESKTOP_AI_DATA", str(tmp_path))
         config = copy.deepcopy(DEFAULT)
         config.update(hotkey="Ctrl+Alt+F11", stopHotkey="Ctrl+Alt+F12")
@@ -408,7 +462,9 @@ class TestSettings:
         qml.warnings.connect(lambda items: warnings.extend(str(item) for item in items))
         qml.rootContext().setContextProperty("backend", backend)
         qml.rootContext().setContextProperty("updates", updates)
-        qml.load(QUrl.fromLocalFile(str(Path(desktop_ai_assistant.__file__).parent / "qml/Settings.qml")))
+        qml.load(
+            QUrl.fromLocalFile(str(Path(desktop_ai_assistant.__file__).parent / "qml/Settings.qml"))
+        )
         window = qml.rootObjects()[0]
         try:
             window.show()
@@ -426,6 +482,7 @@ class TestSettings:
             backend.close()
             app.removeNativeEventFilter(backend.hotkeys)
             import shiboken6
+
             shiboken6.delete(qml)
 
 
@@ -439,15 +496,29 @@ class TestHelperEntry:
             "try:\n"
             "    runpy.run_path('packaging/host_entry.py', run_name='__main__')\n"
             "except SystemExit as stop:\n"
-            "    print(stop.code, 'PySide6' in sys.modules, 'desktop_ai_assistant.bridge' in sys.modules)\n"
+            "    print(\n"
+            "        stop.code,\n"
+            "        'PySide6' in sys.modules,\n"
+            "        'desktop_ai_assistant.bridge' in sys.modules,\n"
+            "    )\n"
         )
-        result = subprocess.run([sys.executable, "-c", probe, str(manifest)], cwd=ROOT,
-                                capture_output=True, text=True, timeout=60)
+        result = subprocess.run(
+            [sys.executable, "-c", probe, str(manifest)],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
         assert result.stdout.split() == ["2", "False", "False"], result.stderr
         assert (tmp_path / "helper.log").is_file()
         assert json.loads((tmp_path / "result.json").read_text("utf-8"))["installed"] is False
 
     def test_the_host_still_reports_its_version(self):
-        result = subprocess.run([sys.executable, "packaging/host_entry.py", "--version"], cwd=ROOT,
-                                capture_output=True, text=True, timeout=60)
+        result = subprocess.run(
+            [sys.executable, "packaging/host_entry.py", "--version"],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
         assert result.stdout.strip() == __version__, result.stderr

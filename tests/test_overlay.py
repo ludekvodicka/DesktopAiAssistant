@@ -25,8 +25,20 @@ def test_real_overlay_does_not_take_foreground(tmp_path, monkeypatch):
     app = QApplication.instance() or QApplication([])
     backend = Controller(app)
     view = QQuickView()
-    parent = win32gui.CreateWindowEx(0, "STATIC", "Owned overlay focus test", win32con.WS_OVERLAPPEDWINDOW | win32con.WS_VISIBLE,
-                                   100, 100, 400, 200, 0, 0, 0, None)
+    parent = win32gui.CreateWindowEx(
+        0,
+        "STATIC",
+        "Owned overlay focus test",
+        win32con.WS_OVERLAPPEDWINDOW | win32con.WS_VISIBLE,
+        100,
+        100,
+        400,
+        200,
+        0,
+        0,
+        0,
+        None,
+    )
     thread, _ = win32process.GetWindowThreadProcessId(win32gui.GetForegroundWindow())
     own = win32api.GetCurrentThreadId()
     if thread != own:
@@ -37,10 +49,14 @@ def test_real_overlay_does_not_take_foreground(tmp_path, monkeypatch):
         if thread != own:
             win32process.AttachThreadInput(own, thread, False)
     try:
-        view.setFlags(Qt.FramelessWindowHint | Qt.Tool | Qt.WindowStaysOnTopHint | Qt.WindowDoesNotAcceptFocus)
+        view.setFlags(
+            Qt.FramelessWindowHint | Qt.Tool | Qt.WindowStaysOnTopHint | Qt.WindowDoesNotAcceptFocus
+        )
         view.setColor(QColor("transparent"))
         view.rootContext().setContextProperty("backend", backend)
-        view.setSource(QUrl.fromLocalFile(str(Path(desktop_ai_assistant.__file__).parent / "qml/Overlay.qml")))
+        view.setSource(
+            QUrl.fromLocalFile(str(Path(desktop_ai_assistant.__file__).parent / "qml/Overlay.qml"))
+        )
         assert view.status() == QQuickView.Ready
         view.show()
         for _ in range(12):
@@ -57,13 +73,17 @@ def test_real_overlay_does_not_take_foreground(tmp_path, monkeypatch):
         assert not view.isVisible()
         assert not backend._ring_visible
         import desktop_ai_assistant.controller as controller_module
-        monkeypatch.setattr(controller_module, "foreground", lambda: {"pid": -1, "process": "test.exe"})
+
+        monkeypatch.setattr(
+            controller_module, "foreground", lambda: {"pid": -1, "process": "test.exe"}
+        )
         backend.hotkey(config["hotkey"])
         assert view.isVisible()
         assert backend._ring_visible
     finally:
         view.close()
         import shiboken6
+
         shiboken6.delete(view)
         backend.close()
         app.removeNativeEventFilter(backend.hotkeys)
